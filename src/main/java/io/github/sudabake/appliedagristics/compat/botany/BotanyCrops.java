@@ -23,35 +23,53 @@ import java.util.*;
 /** Optional API bridge. Uses actual onHarvest callbacks; never scales a sampled custom callback. */
 public final class BotanyCrops {
     public static List<ItemStack> seeds(Level level) {
-        return level.getRecipeManager().getAllRecipesFor(Crop.TYPE.get()).stream()
-                .map(holder->holder.value()).filter(BasicCrop.class::isInstance).map(BasicCrop.class::cast)
-                .flatMap(crop->Arrays.stream(crop.getBasicProperties().input().getItems()))
-                .filter(stack->!stack.isEmpty()).map(stack->stack.copyWithCount(1)).toList();
+        var seeds = new ArrayList<ItemStack>();
+        for (var holder : level.getRecipeManager().getAllRecipesFor(Crop.TYPE.get())) {
+            if (!(holder.value() instanceof BasicCrop crop)) continue;
+            var inputs = CropSources.probe("enumerate", holder.id().toString(), ItemStack.EMPTY,
+                    () -> crop.getBasicProperties().input().getItems());
+            if (inputs != null) for (var stack : inputs)
+                if (!stack.isEmpty()) seeds.add(stack.copyWithCount(1));
+        }
+        return seeds;
     }
     public static CropSource find(Level level,ItemStack seed) {
         for (var holder:level.getRecipeManager().getAllRecipesFor(Crop.TYPE.get())) {
-            var crop=holder.value();
-            // Auto-derived recipes duplicate native crop loot. Keep existing native balance there.
-            var nativePlant=Harvests.mature(seed);
-            if (crop instanceof BlockDerivedCrop && nativePlant!=null && (nativePlant.getBlock() instanceof net.minecraft.world.level.block.BushBlock || nativePlant.getBlock() instanceof net.minecraft.world.level.block.CropBlock)) continue;
-            var probe=new Context(level,BlockPos.ZERO,ItemStack.EMPTY,seed,crop,null,0);
-            if (crop instanceof BasicCrop basic ? !basic.getBasicProperties().input().test(seed) : !crop.couldMatch(seed,probe,level)) continue;
-            if (!(crop instanceof BasicCrop basic)) return null; // Custom soil discovery requires an explicit planting recipe.
-            var properties=basic.getBasicProperties();
-            ItemStack soil=ItemStack.EMPTY;
-            Soil networkGround=null;
-            for (var candidate:properties.soil().getItems()) {
-                var context=new Context(level,BlockPos.ZERO,candidate,seed,crop,null,0);
-                var match=Soil.getSoil(level,context,candidate);
-                if (match!=null) { soil=candidate.copyWithCount(1); networkGround=match.value(); break; }
-            }
-            var products=properties.drops().stream().flatMap(p->p.getDisplayItems().stream()).filter(s->!s.isEmpty()).toList();
-            var product=products.stream().filter(s->!ItemStack.isSameItemSameComponents(s,seed)).findFirst().orElse(products.isEmpty()?ItemStack.EMPTY:products.getFirst());
-            if (product.isEmpty()) product=seed.copyWithCount(1);
-            boolean reproduces=products.stream().anyMatch(s->ItemStack.isSameItemSameComponents(s,seed));
-            return new Source(crop,seed.copyWithCount(1),soil,networkGround,product.copyWithCount(1),reproduces,Math.max(20,properties.growTime()),state(properties.display()));
+            if (!(holder.value() instanceof BasicCrop crop)) continue;
+            var source = CropSources.probe("resolve", holder.id().toString(), seed,
+                    () -> resolve(level, seed, holder.id(), crop));
+            if (source != null) return source;
         }
         return null;
+    }
+
+    private static Source resolve(Level level, ItemStack seed, ResourceLocation id, BasicCrop crop) {
+        var properties = crop.getBasicProperties();
+        if (!properties.input().test(seed)) return null;
+        // Auto-derived recipes duplicate native crop loot. Keep existing native balance there.
+        var nativePlant = Harvests.mature(seed);
+        if (crop instanceof BlockDerivedCrop && nativePlant != null
+                && nativePlant.getBlock() instanceof net.minecraft.world.level.block.BushBlock) return null;
+        ItemStack soil = ItemStack.EMPTY;
+        Soil networkGround = null;
+        for (var candidate : properties.soil().getItems()) {
+            var context = new Context(level, BlockPos.ZERO, candidate, seed, crop, null, 0);
+            var match = Soil.getSoil(level, context, candidate);
+            if (match != null) {
+                soil = candidate.copyWithCount(1);
+                networkGround = match.value();
+                break;
+            }
+        }
+        if (networkGround == null) return null;
+        var products = properties.drops().stream().flatMap(provider -> provider.getDisplayItems().stream())
+                .filter(stack -> !stack.isEmpty()).toList();
+        if (products.isEmpty()) return null;
+        var product = products.stream().filter(stack -> !ItemStack.isSameItemSameComponents(stack, seed))
+                .findFirst().orElse(products.getFirst());
+        boolean reproduces = products.stream().anyMatch(stack -> ItemStack.isSameItemSameComponents(stack, seed));
+        return new Source(id, crop, seed.copyWithCount(1), soil, networkGround, product.copyWithCount(1),
+                reproduces, Math.max(20, properties.growTime()), state(properties.display()));
     }
     private static BlockState state(List<net.darkhax.botanypots.common.api.data.display.types.Display> displays) {
         for (int i=displays.size()-1;i>=0;i--) {
@@ -62,9 +80,11 @@ public final class BotanyCrops {
         }
         return null;
     }
-    private record Source(Crop crop,ItemStack seed,ItemStack networkSoil,Soil networkGround,ItemStack product,boolean reproduces,int ticks,BlockState display) implements CropSource {
+    private record Source(ResourceLocation id, BasicCrop crop, ItemStack seed, ItemStack networkSoil,
+                          Soil networkGround, ItemStack product, boolean reproduces, int ticks, BlockState display) implements CropSource {
+        @Override public String provider() { return id.toString(); }
         @Override public List<ItemStack> previewOutputs(ServerLevel level) {
-            return ((BasicCrop)crop).getBasicProperties().drops().stream()
+            return crop.getBasicProperties().drops().stream()
                     .flatMap(provider->provider.getDisplayItems().stream()).filter(stack->!stack.isEmpty())
                     .map(stack->stack.copyWithCount(1)).toList();
         }
@@ -76,7 +96,7 @@ public final class BotanyCrops {
             return new Context(level,pos,soil,seed,crop,match.value(),Math.max(20,Helpers.getRequiredGrowthTicks(context,level,crop,match.value())));
         }
         @Override public int ticks(Level level,BlockPos pos,ItemStack soil) { var context=context(level,pos,soil); return context==null ? ticks : context.requiredGrowthTicks; }
-        @Override public boolean acceptsSoil(ItemStack soil) { return crop instanceof BasicCrop basic && basic.getBasicProperties().soil().test(soil); }
+        @Override public boolean acceptsSoil(ItemStack soil) { return crop.getBasicProperties().soil().test(soil); }
         @Override public boolean canGrow(ServerLevel level,BlockPos pos,ItemStack soil) {
             var context=context(level,pos,soil);
             return context!=null && acceptsSoil(soil) && context.soil.matches(context,level) && crop.matches(context,level) && crop.isGrowthSustained(context,level) && crop.canHarvest(context,level);

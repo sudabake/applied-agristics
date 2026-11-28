@@ -2,7 +2,7 @@
 
 Minecraft **1.21.1 / NeoForge / Java 21**，AE2 × Mystical Agriculture 农业附属。
 
-当前版本为 **1.4.0**。
+当前版本为 **1.4.1**。
 
 下载见 [GitHub Releases](https://github.com/sudabake/applied-agristics/releases)、[CurseForge](https://www.curseforge.com/minecraft/mc-mods/applied-agristics) 和 [Modrinth](https://modrinth.com/mod/applied-agristics)。
 
@@ -25,14 +25,20 @@ Minecraft 1.20.1 / Forge / Java 17 的构建说明见 [Forge 分支](https://git
 
 阵列使用独立完整面，五面共用机壳、功能正面单独绘制，三种模块六面复用各自贴图。培养舱透明，控制器保留屏幕状态动画。
 
+## 1.4.1 更新
+
+- 修复部分模组树苗在进世界时触发的崩溃。无法使用的配方会跳过，收获异常只暂停对应作物。
+- 统一种子仓、种植机和 JEI 的作物识别。普通作物的库存目标使用稳定的主产物。
+- 玩家进服复用作物目录，目录分批同步。旧种子仓的数量和物种身份保留。
+
+客户端与服务器需同步更新。详见 [1.4.1 更新日志](docs/RELEASE_NOTES.md)。
+
 ## 1.4.0 更新
 
 - GuideME 提供英文与简体中文分页，阵列页含最低用料、逐层预览和联网步骤。
 - 控制器新增一键搭建，生存模式消耗背包材料，创造模式建立满配模板。缺料时在聊天栏提示，被占用的格子会闪烁标记。
 - 服务端 TOML 按设备和用途分类并附中英文注释。已有设置会自动归入对应分类。
 - 基础种植机在收获结算时显示满进度。控制器在被上方方块遮挡时按面板正前方取光。
-
-客户端与服务器需同步更新。详细说明见 [1.4.0 更新日志](docs/RELEASE_NOTES.md)。
 
 ## 构建
 

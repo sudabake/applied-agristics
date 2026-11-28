@@ -1,13 +1,37 @@
 package io.github.sudabake.appliedagristics.testing;
 
 import io.github.sudabake.appliedagristics.Agristics;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.SaplingBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.storage.loot.LootParams;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterGameTestsEvent;
+import net.neoforged.neoforge.registries.RegisterEvent;
 
 /** Development classpath only: this package is excluded from the distributed JAR. */
 @EventBusSubscriber(modid=Agristics.ID,bus=EventBusSubscriber.Bus.MOD)
 public final class TestingBootstrap {
+    @SubscribeEvent
+    public static void registerTestSapling(RegisterEvent event) {
+        if (!Boolean.getBoolean("appliedagristics.tests")) return;
+        var id=PlantingCompatibilityTests.SAPLING_WITHOUT_GROWER;
+        event.register(Registries.BLOCK,id,() -> new SaplingBlock(null,BlockBehaviour.Properties.of()));
+        event.register(Registries.ITEM,id,() -> new BlockItem(BuiltInRegistries.BLOCK.get(id),new Item.Properties()));
+        event.register(Registries.BLOCK, PlantingCompatibilityTests.FAILING_CROP, () -> new Block(BlockBehaviour.Properties.of()) {
+            @Override public java.util.List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+                throw new IllegalStateException("Test fixture: harvest provider failed");
+            }
+        });
+    }
+
     @SubscribeEvent public static void register(RegisterGameTestsEvent event) {
         if(!Boolean.getBoolean("appliedagristics.tests")) return;
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(TestingBootstrap::releaseTestStructures);

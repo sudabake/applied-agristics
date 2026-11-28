@@ -28,13 +28,33 @@ public final class Harvests {
             block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(net.minecraft.resources.ResourceLocation.parse("farmersdelight:tomatoes"));
         var state = block.defaultBlockState();
         if (state.getBlock() instanceof CropBlock crop) return crop.getStateForAge(crop.getMaxAge());
+        if (!(block instanceof BushBlock) && !(block instanceof BonemealableBlock)
+                && !net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block).getNamespace().equals("minecraft"))
+            return null;
         for (var property : state.getProperties()) if (property instanceof IntegerProperty age && age.getName().equals("age"))
             return state.setValue(age, Collections.max(age.getPossibleValues()));
         return null;
     }
     public static boolean seed(ItemStack seed) { return io.github.sudabake.appliedagristics.biology.BioData.seed(seed)
             || seed.getItem() instanceof BlockItem item && item.getBlock() instanceof SaplingBlock || mature(seed) != null; }
-    public static boolean seed(ItemStack seed,Level level) { return seed(seed) || CropSources.find(level,seed)!=null; }
+    public static boolean seed(ItemStack seed, Level level) {
+        if (seed.isEmpty()) return false;
+        if (io.github.sudabake.appliedagristics.biology.BioData.seed(seed) || Crops.seed(seed) != null) return true;
+        if (level instanceof ServerLevel server)
+            return CropSources.find(server, seed) != null
+                    || !io.github.sudabake.appliedagristics.Cultivations.nativeProduct(seed, server).isEmpty();
+        return seed(seed) || CropSources.find(level, seed) != null || PlantingCatalog.isListed(seed);
+    }
+
+    public static List<Item> nativeProducts(ServerLevel level, ItemStack seed) {
+        var state = mature(seed);
+        if (state == null) return List.of();
+        var block = state.getBlock();
+        if (block instanceof StemBlock stem)
+            block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(
+                    ((io.github.sudabake.appliedagristics.mixin.StemAccessor) stem).agrFruit());
+        return io.github.sudabake.appliedagristics.biology.BioLootCatalog.possibleTableItems(level, block.getLootTable().location());
+    }
     public static <T> T inField(ServerLevel level, BlockPos machine, BlockState plant, ItemStack soil, java.util.function.Supplier<T> operation) {
         if (!(soil.getItem() instanceof BlockItem ground)) throw new IllegalArgumentException("Missing soil");
         var old = VIEW.get();

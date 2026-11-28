@@ -18,26 +18,38 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class ImportedPlanting {
     private static final Map<RecipeManager,List<Definition>> CACHE=new WeakHashMap<>();
     private record Drop(ItemStack stack,double chance) {}
-    private record Definition(Ingredient input,Ingredient soil,List<Drop> drops,BlockState display,int ticks,boolean debitSeed) {}
+    private record Definition(ResourceLocation id, Ingredient input, Ingredient soil, List<Drop> drops,
+                              BlockState display, int ticks, boolean debitSeed) {}
 
     private ImportedPlanting() {}
     public static synchronized void invalidate() { CACHE.clear(); }
     public static List<ItemStack> seeds(Level level) {
-        return definitions(level).stream().flatMap(recipe->Arrays.stream(recipe.input.getItems()))
-                .map(ItemStack::copy).toList();
+        var seeds = new ArrayList<ItemStack>();
+        for (var recipe : definitions(level)) {
+            var inputs = CropSources.probe("enumerate", recipe.id.toString(), ItemStack.EMPTY,
+                    recipe.input::getItems);
+            if (inputs != null) for (var stack : inputs)
+                if (!stack.isEmpty()) seeds.add(stack.copyWithCount(1));
+        }
+        return seeds;
     }
     public static CropSource find(Level level,ItemStack seed) {
-        return definitions(level).stream().filter(recipe->recipe.input.test(seed)).findFirst()
-                .map(recipe->(CropSource)new Source(recipe,seed.copyWithCount(1))).orElse(null);
+        for (var recipe : definitions(level)) {
+            if (Boolean.TRUE.equals(CropSources.probe("resolve", recipe.id.toString(), seed,
+                    () -> recipe.input.test(seed)))) return new Source(recipe, seed.copyWithCount(1));
+        }
+        return null;
     }
     private static synchronized List<Definition> definitions(Level level) {
         return CACHE.computeIfAbsent(level.getRecipeManager(),ignored->{
             var result=new ArrayList<Definition>();
             var ops=level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
             for(var holder:level.getRecipeManager().getRecipes().stream().sorted(Comparator.comparing(recipe->recipe.id().toString())).toList()) {
-                var type=BuiltInRegistries.RECIPE_SERIALIZER.getKey(holder.value().getSerializer()).toString();
-                if (!type.equals("immersiveengineering:cloche") && !type.equals("mekmm:planting")) continue;
                 try {
+                    var id = BuiltInRegistries.RECIPE_SERIALIZER.getKey(holder.value().getSerializer());
+                    if (id == null) continue;
+                    var type = id.toString();
+                    if (!type.equals("immersiveengineering:cloche") && !type.equals("mekmm:planting")) continue;
                     var json=Recipe.CODEC.encodeStart(ops,holder.value()).getOrThrow().getAsJsonObject();
                     boolean mek=type.equals("mekmm:planting");
                     var input=Ingredient.CODEC_NONEMPTY.parse(ops,json.get(mek?"item_input":"input")).getOrThrow();
@@ -64,15 +76,17 @@ public final class ImportedPlanting {
                         if(render.has("block")) display=BuiltInRegistries.BLOCK.get(ResourceLocation.parse(render.get("block").getAsString())).defaultBlockState();
                     } else if(input.getItems().length>0 && input.getItems()[0].getItem() instanceof BlockItem block) display=block.getBlock().defaultBlockState();
                     int ticks=json.has("time")?json.get("time").getAsInt():200;
-                    result.add(new Definition(input,soil,List.copyOf(drops),display,Math.max(20,ticks),mek));
-                } catch(RuntimeException exception) {
-                    com.mojang.logging.LogUtils.getLogger().warn("Cannot import planting recipe {} ({})",holder.id(),exception.getMessage());
+                    result.add(new Definition(holder.id(),input,soil,List.copyOf(drops),display,Math.max(20,ticks),mek));
+                } catch (RuntimeException | LinkageError exception) {
+                    CropSources.reportFailure("import", holder.id().toString(), ItemStack.EMPTY, exception);
                 }
             }
-            return List.copyOf(result);
+            // A glasshouse definition carries explicit soil and duration, then MekMM fills gaps.
+            return result.stream().sorted(Comparator.comparing(Definition::debitSeed)).toList();
         });
     }
     private record Source(Definition recipe,ItemStack seed) implements CropSource {
+        @Override public String provider() { return recipe.id.toString(); }
         @Override public ItemStack product() { return recipe.drops.getFirst().stack.copy(); }
         @Override public List<ItemStack> previewOutputs(ServerLevel level) { return recipe.drops.stream().filter(drop->drop.chance>0).map(drop->drop.stack.copyWithCount(1)).toList(); }
         @Override public ItemStack networkSoil() {

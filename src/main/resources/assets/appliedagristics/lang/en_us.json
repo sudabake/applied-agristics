@@ -59,6 +59,7 @@
   "status.appliedagristics.disabled": "Disabled",
   "status.appliedagristics.missing_inputs": "Missing input",
   "status.appliedagristics.wrong_farmland": "Invalid soil or growing conditions",
+  "status.appliedagristics.crop_error": "Crop rule failed",
   "status.appliedagristics.missing_seed": "No free seed",
   "status.appliedagristics.output_full": "Blocked",
   "status.appliedagristics.watered": "Watered",

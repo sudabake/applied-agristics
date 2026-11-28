@@ -29,28 +29,34 @@ public final class NativeTrees {
     public static CropSource find(Level level,ItemStack seed) {
         if (!(level instanceof ServerLevel) || !(seed.getItem() instanceof BlockItem item) || !(item.getBlock() instanceof SaplingBlock sapling)) return null;
         var grower=(TreeGrowerAccessor)(Object)((SaplingAccessor)sapling).agristicsTreeGrower();
+        if (grower==null) return null;
         var features=level.registryAccess().registryOrThrow(Registries.CONFIGURED_FEATURE);
         var keys=Stream.of(grower.agristicsTree(),grower.agristicsMegaTree(),
                 grower.agristicsSecondaryTree(),grower.agristicsSecondaryMegaTree()).flatMap(Optional::stream).distinct().toList();
-        BlockStateProvider primary=null;
-        ResourceKey<LootTable> table=null;
-        var logs=new LinkedHashMap<net.minecraft.world.item.Item,ItemStack>();
-        var knownDrops=new HashMap<BlockState,List<ItemStack>>();
-        var random=RandomSource.create(742019L);
         for (var key:keys) {
-            var feature=features.get(key);
-            if (feature==null || !(feature.config() instanceof TreeConfiguration tree)) continue;
-            for(int sample=0;sample<64;sample++) {
-                var state=tree.trunkProvider.getState(random,BlockPos.ZERO);
-                var drops=knownDrops.computeIfAbsent(state,value->displayDrops((ServerLevel)level,value));
-                for(var stack:drops) {
-                    if (primary==null) primary=tree.trunkProvider;
-                    if (table==null) table=state.getBlock().getLootTable();
-                    logs.putIfAbsent(stack.getItem(),stack);
-                }
-            }
+            var source = CropSources.probe("resolve", key.location().toString(), seed, () -> {
+                var feature = features.get(key);
+                return feature != null && feature.config() instanceof TreeConfiguration tree
+                        ? inspectTrunk((ServerLevel) level, seed, sapling, tree.trunkProvider) : null;
+            });
+            if (source != null) return source;
         }
-        return primary==null ? null : new Source(seed.copyWithCount(1),primary,List.copyOf(logs.values()),sapling.defaultBlockState(),table);
+        return null;
+    }
+
+    private static Source inspectTrunk(ServerLevel level, ItemStack seed, SaplingBlock sapling, BlockStateProvider trunk) {
+        ResourceKey<LootTable> table = null;
+        var logs = new LinkedHashMap<appeng.api.stacks.AEItemKey, ItemStack>();
+        var knownDrops = new HashMap<BlockState, List<ItemStack>>();
+        var random = RandomSource.create(742019L);
+        for (int sample = 0; sample < 64; sample++) {
+            var state = trunk.getState(random, BlockPos.ZERO);
+            var drops = knownDrops.computeIfAbsent(state, value -> displayDrops(level, value));
+            if (!drops.isEmpty() && table == null) table = state.getBlock().getLootTable();
+            for (var stack : drops) logs.putIfAbsent(appeng.api.stacks.AEItemKey.of(stack), stack);
+        }
+        return logs.isEmpty() ? null : new Source(seed.copyWithCount(1), trunk, List.copyOf(logs.values()),
+                sapling.defaultBlockState(), table);
     }
 
     private static List<ItemStack> displayDrops(ServerLevel level,BlockState state) {
@@ -74,6 +80,7 @@ public final class NativeTrees {
 
     private record Source(ItemStack seed,BlockStateProvider trunk,List<ItemStack> logs,BlockState display,
                           ResourceKey<LootTable> table) implements CropSource {
+        @Override public String provider() { return "native tree (" + table.location() + ")"; }
         @Override public ItemStack product() { return logs.getFirst().copy(); }
         @Override public List<ItemStack> previewOutputs(ServerLevel level) {
             var result=new ArrayList<>(logs.stream().map(ItemStack::copy).toList());

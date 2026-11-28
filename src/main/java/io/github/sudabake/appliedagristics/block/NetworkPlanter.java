@@ -44,6 +44,7 @@ public final class NetworkPlanter extends GridMachine {
         public boolean enabled; public long target = -1; public double progress; public String status = "disabled";
         public long occupied; public double power;
         long heartbeat;
+        long failedGeneration = -1;
         final Map<SeedLocation, Long> allocations = new LinkedHashMap<>();
         final Map<AEItemKey, Long> pending = new LinkedHashMap<>();
         final Map<AEItemKey, Double> fractions = new LinkedHashMap<>();
@@ -82,6 +83,7 @@ public final class NetworkPlanter extends GridMachine {
         if (!owned) return;
         if (target < -1) return;
         var task = tasks.computeIfAbsent(id, k -> new Task()); task.enabled = enabled; task.target = target;
+        task.failedGeneration = -1;
         if (!enabled) { releaseTask(task); task.status = "disabled"; } setChanged();
     }
     public void configureAll(boolean enabled) {
@@ -185,12 +187,15 @@ public final class NetworkPlanter extends GridMachine {
             var inputs=locations.getOrDefault(entry.getKey(),List.of());
             var crop = inputs.isEmpty()?null:Cultivations.seed(inputs.getFirst().key.toStack(1),(ServerLevel)level,worldPosition);
             if (crop == null) { task.status = "missing_inputs"; releaseTask(task); continue; }
+            if (task.failedGeneration == CropSources.generation()) { pauseFailedCrop(task); continue; }
             reserve(task, locations.getOrDefault(crop.getId(), List.of()));
             if (!task.unresolvedBatch.isEmpty()) { task.status="inventory_recovery"; releaseTask(task); continue; }
             if (task.occupied == 0) { task.status = "missing_seed"; continue; }
             var seed=task.allocations.keySet().iterator().next().key.toStack(1);
-            int duration=CropSources.ticks(level,worldPosition,seed,Harvests.networkSoil(level,seed),Balance.LATE_TICKS.get());
-            long batchLimit=Math.min(Harvests.maximumBatch(level,seed),structure.vaults().isEmpty() ? 64L : Integer.MAX_VALUE);
+            var settings = cycleSettings(seed, "read cycle");
+            if (settings == null) { pauseFailedCrop(task); continue; }
+            int duration = settings.duration();
+            long batchLimit = settings.batchLimit();
             var output = AEItemKey.of(crop.essenceStack()); long stock = task.target >= 0 ? available.getOrDefault(output,0L) : 0;
             if (Amounts.harvestSize(stock, task.target, 1) == 0) { task.status = "target_reached"; continue; }
             if (destination.insert(output, 1, Actionable.SIMULATE, source) == 0) { task.status = blockedOutput(); continue; }
@@ -199,11 +204,17 @@ public final class NetworkPlanter extends GridMachine {
             if (energy.extractAEPower(cost, Actionable.SIMULATE, PowerMultiplier.CONFIG) + 0.000001 < cost) { task.status = "no_power"; continue; }
             double paid = energy.extractAEPower(cost, Actionable.MODULATE, PowerMultiplier.CONFIG);
             task.progress += work * Math.clamp(paid / cost, 0, 1);
-            task.power = paid / 5; task.status = "growing"; running++;
+            task.power = paid / 5; task.status = "growing";
             long cycles = Math.min((long)(task.progress / duration),batchLimit);
             if (cycles > 0) {
+                var fractions = new LinkedHashMap<>(task.fractions);
+                var batch = CropSources.probe("harvest", CropSources.provider(level, seed), seed, () ->
+                        Harvests.networkBatch((ServerLevel)level, worldPosition, seed, cycles, fractions));
+                if (batch == null) { pauseFailedCrop(task); continue; }
                 task.progress -= cycles * (double)duration;
-                Harvests.networkBatch((ServerLevel)level, worldPosition, seed, cycles, task.fractions).forEach((key, count) -> task.pending.merge(key, count, Math::addExact));
+                task.fractions.clear();
+                task.fractions.putAll(fractions);
+                task.pending.putAll(batch);
                 {
                     var key = AEItemKey.of(seed); long extra = task.pending.getOrDefault(key, 0L);
                     boolean convert=conversion() && Cultivations.essenceCrop(seed);
@@ -228,9 +239,30 @@ public final class NetworkPlanter extends GridMachine {
                 }
                 if (!flush(task, destination, source)) task.status = blockedOutput();
             }
+            running++;
         }
         if (!enabled.isEmpty()) fairnessCursor = (fairnessCursor + 1) % enabled.size();
         status = running > 0 ? "growing" : "idle"; setChanged();
+    }
+
+    private void pauseFailedCrop(Task task) {
+        task.failedGeneration = CropSources.generation();
+        releaseTask(task);
+        task.status = "crop_error";
+    }
+
+    private record CycleSettings(int duration, long batchLimit) {}
+
+    private CycleSettings cycleSettings(ItemStack seed, String stage) {
+        int limit = structure.vaults().isEmpty() ? 64 : Integer.MAX_VALUE;
+        var source = CropSources.find(level, seed);
+        if (source == null) return new CycleSettings(Balance.LATE_TICKS.get(), limit);
+        return CropSources.probe(stage, source.provider(), seed, () -> {
+            int duration = source.ticks(level, worldPosition, source.networkSoil());
+            int batch = Math.min(source.maximumBatch(), limit);
+            if (duration <= 0 || batch <= 0) throw new IllegalArgumentException("Invalid crop duration or batch limit");
+            return new CycleSettings(duration, batch);
+        });
     }
     private boolean flush(Task task, appeng.api.storage.MEStorage storage, IActionSource source) {
         for (var e : task.pending.entrySet()) e.setValue(e.getValue() - storage.insert(e.getKey(), e.getValue(), Actionable.MODULATE, source));
@@ -302,7 +334,8 @@ public final class NetworkPlanter extends GridMachine {
             row.putString("id", crop.getId().toString()); row.putString("name", crop.getDisplayName().getString());
             row.put("seed", crop.seedStack().save(level.registryAccess())); row.put("output", crop.essenceStack().save(level.registryAccess()));
             row.putLong("stock", inventory == null ? 0 : inventory.get(AEItemKey.of(crop.essenceStack())));
-            String rowStatus=!t.enabled?"disabled":!structure.formed()?"unformed":grid==null || !getMainNode().isActive()?"offline":Set.of("offline","unformed","disabled").contains(t.status)?"waiting":t.status;
+            var settings = t.failedGeneration == CropSources.generation() ? null : cycleSettings(crop.seedStack(), "preview cycle");
+            String rowStatus=!t.enabled?"disabled":!structure.formed()?"unformed":grid==null || !getMainNode().isActive()?"offline":settings==null?"crop_error":Set.of("offline","unformed","disabled","crop_error").contains(t.status)?"waiting":t.status;
             row.putLong("target", t.target); row.putBoolean("enabled", t.enabled); row.putString("status", rowStatus);
             long usable = 0;
             for (var drive : seedStores()) for (var key : drive.keys()) if (Cultivations.id(key.toStack(1),level).equals(crop.getId())) {
@@ -310,12 +343,14 @@ public final class NetworkPlanter extends GridMachine {
                 usable += Math.min(Long.MAX_VALUE - usable, Math.max(0, freeForThis));
             }
             long nextUsed = Math.min(usable, ProductionMath.moduleParallel(structure.parallelModules() + 1, Balance.PARALLEL_MAX.get()));
-            int duration=CropSources.ticks(level,worldPosition,crop.seedStack(),Harvests.networkSoil(level,crop.seedStack()),Balance.LATE_TICKS.get());
-            long batchLimit=Math.min(Harvests.maximumBatch(level,crop.seedStack()),structure.vaults().isEmpty()?64L:Integer.MAX_VALUE);
-            row.putDouble("requiredPower",expectedPower(t.occupied,speed(),duration,batchLimit));
-            row.putDouble("fullLoadPower",ProductionMath.power(t.occupied,speed(),Balance.POWER.get(),(double)Balance.PARALLEL_MAX.get()*Balance.SPEED_MAX.get(),Balance.FULL_POWER.get()));
-            row.putDouble("nextSpeedPower",expectedPower(t.occupied,ProductionMath.moduleSpeed(structure.speedModules()+1,Balance.SPEED_MAX.get()),duration,batchLimit));
-            row.putDouble("nextParallelPower",expectedPower(nextUsed,speed(),duration,batchLimit));
+            if (settings != null) {
+                int duration = settings.duration();
+                long batchLimit = settings.batchLimit();
+                row.putDouble("requiredPower",expectedPower(t.occupied,speed(),duration,batchLimit));
+                row.putDouble("fullLoadPower",ProductionMath.power(t.occupied,speed(),Balance.POWER.get(),(double)Balance.PARALLEL_MAX.get()*Balance.SPEED_MAX.get(),Balance.FULL_POWER.get()));
+                row.putDouble("nextSpeedPower",expectedPower(t.occupied,ProductionMath.moduleSpeed(structure.speedModules()+1,Balance.SPEED_MAX.get()),duration,batchLimit));
+                row.putDouble("nextParallelPower",expectedPower(nextUsed,speed(),duration,batchLimit));
+            }
             row.putLong("count", parallel()); row.putLong("used", t.occupied); row.putDouble("power", t.power); rows.add(row);
         }
         tag.put("rows", rows); tag.putInt("pages", Math.max(1, crops.size() - 3)); tag.putInt("parallel", parallel()); tag.putDouble("speed", speed());

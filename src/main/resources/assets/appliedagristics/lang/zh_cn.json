@@ -59,6 +59,7 @@
   "status.appliedagristics.disabled": "未启用",
   "status.appliedagristics.missing_inputs": "缺少材料",
   "status.appliedagristics.wrong_farmland": "耕地或生长条件不符",
+  "status.appliedagristics.crop_error": "作物规则异常",
   "status.appliedagristics.missing_seed": "无可用种子",
   "status.appliedagristics.output_full": "输出阻塞",
   "status.appliedagristics.watered": "水加速",
