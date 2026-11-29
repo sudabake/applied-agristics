@@ -3,6 +3,8 @@ package io.github.sudabake.appliedagristics.biology;
 import com.google.gson.*;
 import com.mojang.serialization.JsonOps;
 import io.github.sudabake.appliedagristics.*;
+import io.github.sudabake.appliedagristics.logic.CropSources;
+import io.github.sudabake.appliedagristics.logic.PlantingCatalog;
 import io.github.sudabake.appliedagristics.network.Messages;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.*;
@@ -21,8 +23,14 @@ import java.util.*;
 /** Enumerate item possibilities, not a random kill. Code-only drops use explicit additions. */
 @EventBusSubscriber(modid = Agristics.ID)
 public final class BioLootCatalog {
-    private static final Map<RegistryAccess, Map<ResourceLocation, List<Item>>> SERVER = new WeakHashMap<>();
+    private static final Map<HolderLookup.Provider, Map<ResourceLocation, List<Item>>> SERVER = new WeakHashMap<>();
+    private static final Map<ServerLevel, CatalogPages> PAGES = new WeakHashMap<>();
+    private static final int PAGE_BUDGET = 512 * 1024;
+    private static final int ENTRY_BUDGET = 768 * 1024;
+    private record CatalogPages(long generation, List<CompoundTag> pages) {}
     private static volatile Map<ResourceLocation, List<Item>> client = Map.of();
+    private static CompoundTag incoming;
+    private static int nextPage;
     private BioLootCatalog() {}
     public static List<Item> clientDrops(ResourceLocation entity) { return client.getOrDefault(entity, List.of()); }
     public static Map<ResourceLocation, List<Item>> clientCatalog() { return client; }
@@ -115,25 +123,105 @@ public final class BioLootCatalog {
         for (var entry : object.entrySet()) if (entry.getValue().isJsonObject() || entry.getValue().isJsonArray()) collect(level, entry.getValue(), output, visited);
     }
     @SubscribeEvent public static void sync(OnDatapackSyncEvent event) {
-        if (event.getPlayer() == null) {io.github.sudabake.appliedagristics.logic.CropSources.invalidate();synchronized (SERVER) {SERVER.clear();}}
-        var data = catalog(event.getPlayerList().getServer().overworld()); var tag = new CompoundTag(); var entities = new ListTag();
+        if (event.getPlayer() == null) {
+            synchronized (SERVER) { SERVER.clear(); }
+            if (event.getPlayerList().getPlayers().isEmpty()) return;
+        }
+        var level = event.getPlayerList().getServer().overworld();
+        var pages = PAGES.get(level);
+        if (pages == null || pages.generation() != CropSources.generation()) {
+            pages = new CatalogPages(CropSources.generation(), connectionPages(level));
+            PAGES.put(level, pages);
+        }
+        for (var page : pages.pages()) {
+            var payload = new Messages.BiologicalCatalog(page);
+            if (event.getPlayer() != null) Messages.sendToPlayer(event.getPlayer(), payload);
+            else for (var player : event.getPlayerList().getPlayers()) Messages.sendToPlayer(player, payload);
+        }
+    }
+
+    private static List<CompoundTag> connectionPages(ServerLevel level) {
+        var data = catalog(level);
+        var entities = new ListTag();
         data.forEach((id, items) -> {
             var entry = new CompoundTag(); entry.putString("entity", id.toString()); var list = new ListTag();
-            for (var item : items) list.add(StringTag.valueOf(BuiltInRegistries.ITEM.getKey(item).toString())); entry.put("items", list); entities.add(entry);
-        }); tag.put("entities", entities);
-        tag.put("planting",io.github.sudabake.appliedagristics.logic.PlantingCatalog.serialize(event.getPlayerList().getServer().overworld()));
-        var payload = new Messages.BiologicalCatalog(tag);
+            for (var item : items) list.add(StringTag.valueOf(BuiltInRegistries.ITEM.getKey(item).toString()));
+            entry.put("items", list);
+            entities.add(entry);
+        });
+        var pages = splitCatalog(entities, PlantingCatalog.serialize(level));
         if (Boolean.getBoolean("appliedagristics.clientSmoke")) {
-            var buffer=new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
-            try {
-                buffer.writeNbt(payload.data());
-                com.mojang.logging.LogUtils.getLogger().info("CATALOG_PAYLOAD_PROFILE entities={} bytes={}",entities.size(),buffer.readableBytes());
-            } finally {buffer.release();}
+            int bytes = 0;
+            for (var page : pages) {
+                var buffer = new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+                try {
+                    buffer.writeNbt(page);
+                    bytes += buffer.readableBytes();
+                } finally { buffer.release(); }
+            }
+            com.mojang.logging.LogUtils.getLogger().info("CATALOG_PAYLOAD_PROFILE entities={} bytes={} pages={}", entities.size(), bytes, pages.size());
         }
-        if (event.getPlayer() != null) io.github.sudabake.appliedagristics.network.Messages.sendToPlayer(event.getPlayer(), payload);
-        else for (var player : event.getPlayerList().getPlayers()) io.github.sudabake.appliedagristics.network.Messages.sendToPlayer(player, payload);
+        return pages;
     }
+
+    public static List<CompoundTag> splitCatalog(ListTag entities, ListTag planting) {
+        var result = new ArrayList<CompoundTag>();
+        var page = new CompoundTag();
+        page.put("entities", new ListTag());
+        page.put("planting", new ListTag());
+        int size = 0;
+        int skipped = 0;
+        for (var section : List.of("entities", "planting")) {
+            for (var entry : section.equals("entities") ? entities : planting) {
+                int entrySize = entry.sizeInBytes();
+                if (entrySize > ENTRY_BUDGET) { skipped++; continue; }
+                if (size > 0 && size + entrySize > PAGE_BUDGET) {
+                    page.putInt("page", result.size());
+                    result.add(page);
+                    page = new CompoundTag();
+                    page.put("entities", new ListTag());
+                    page.put("planting", new ListTag());
+                    size = 0;
+                }
+                page.getList(section, Tag.TAG_COMPOUND).add(entry);
+                size += entrySize + 8;
+            }
+        }
+        page.putInt("page", result.size());
+        page.putBoolean("last", true);
+        result.add(page);
+        if (skipped > 0)
+            com.mojang.logging.LogUtils.getLogger().warn("Applied Agristics omitted {} oversized JEI catalog entries", skipped);
+        return List.copyOf(result);
+    }
+
+    public static void receiveClientPage(CompoundTag page, RegistryAccess registries) {
+        int index = page.getInt("page");
+        if (index == 0) {
+            incoming = new CompoundTag();
+            incoming.put("entities", new ListTag());
+            incoming.put("planting", new ListTag());
+            nextPage = 0;
+        }
+        if (incoming == null || index != nextPage) {
+            incoming = null;
+            return;
+        }
+        for (var section : List.of("entities", "planting"))
+            incoming.getList(section, Tag.TAG_COMPOUND).addAll(page.getList(section, Tag.TAG_COMPOUND));
+        nextPage++;
+        if (page.getBoolean("last")) {
+            var complete = incoming;
+            incoming = null;
+            loadClient(complete, registries);
+        }
+    }
+
     public static void loadClient(CompoundTag tag) {
+        loadClient(tag, null);
+    }
+
+    private static void loadClient(CompoundTag tag, RegistryAccess registries) {
         var result = new HashMap<ResourceLocation, List<Item>>();
         for (var value : tag.getList("entities", 10)) {
             var entry = (CompoundTag)value; var id = ResourceLocation.tryParse(entry.getString("entity")); if (id == null) continue;
@@ -144,7 +232,8 @@ public final class BioLootCatalog {
             result.put(id, List.copyOf(items));
         }
         client = Map.copyOf(result);
-        io.github.sudabake.appliedagristics.logic.PlantingCatalog.loadClient(tag.getList("planting",Tag.TAG_COMPOUND));
+        PlantingCatalog.loadClient(tag.getList("planting",Tag.TAG_COMPOUND));
+        if (registries != null) PlantingCatalog.indexClient(registries);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new ClientCatalogUpdated());
     }
 }

@@ -2,9 +2,13 @@
 
 Minecraft **1.20.1 / Forge / Java 17**，AE2 × Mystical Agriculture 农业附属。
 
-本分支以 1.21.1 版 **1.4.0** 为基线，提供 **1.20.1 Forge Beta**。两个 Minecraft 版本各用对应存档。
+本分支以 1.21.1 版 **1.4.1** 为基线，提供 **1.20.1 Forge Beta**。两个 Minecraft 版本各用对应存档。
 
-下载和更新说明见 [GitHub Releases](https://github.com/sudabake/applied-agristics/releases/tag/v1.4.0-forge-1.20.1) 和 [CurseForge](https://www.curseforge.com/minecraft/mc-mods/applied-agristics)。
+下载和更新说明见 [GitHub Releases](https://github.com/sudabake/applied-agristics/releases/tag/v1.4.1-forge-1.20.1) 和 [CurseForge](https://www.curseforge.com/minecraft/mc-mods/applied-agristics)。
+
+## 1.4.1 更新
+
+同步树苗识别、坏配方回退、单作物故障隔离和目录分页同步。旧种子仓的库存继续保留。客户端与服务端需要使用同一版本。
 
 ## 1.4.0 更新
 

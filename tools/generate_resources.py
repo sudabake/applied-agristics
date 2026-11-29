@@ -86,7 +86,9 @@ for i, pair in enumerate([('禁用', 'Disabled'), ('输入', 'Input'), ('输出'
     labels[f'io_{i}'] = pair
 statuses = {
     'inventory_recovery': ('库存待恢复', 'Inventory recovery'), 'idle': ('待机', 'Idle'), 'disabled': ('未启用', 'Disabled'), 'missing_inputs': ('缺少材料', 'Missing input'),
-    'wrong_farmland': ('耕地或生长条件不符', 'Invalid soil or growing conditions'), 'missing_seed': ('无可用种子', 'No free seed'), 'output_full': ('输出阻塞', 'Blocked'), 'watered': ('水加速', 'Watered'),
+    'wrong_farmland': ('耕地或生长条件不符', 'Invalid soil or growing conditions'),
+    'crop_error': ('作物规则异常', 'Crop rule failed'),
+    'missing_seed': ('无可用种子', 'No free seed'), 'output_full': ('输出阻塞', 'Blocked'), 'watered': ('水加速', 'Watered'),
     'growing': ('种植中', 'Growing'), 'online': ('已联网', 'Online'), 'offline': ('网络离线', 'Offline'),
     'target_reached': ('已达目标', 'Stocked'), 'no_power': ('电量不足', 'No power'), 'no_recipe': ('无匹配配方', 'No recipe'), 'crafting': ('制作中', 'Crafting'), 'culturing': ('培养中', 'Culturing'), 'no_water': ('缺水', 'No water')}
 for locale, index in [('zh_cn', 0), ('en_us', 1)]:

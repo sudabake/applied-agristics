@@ -18,7 +18,7 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class ImportedPlanting {
     private static final Map<RecipeManager,List<Definition>> CACHE=new WeakHashMap<>();
     private record Drop(ItemStack stack,double chance) {}
-    private record Definition(Predicate<ItemStack> input, List<ItemStack> seeds, Ingredient soil,
+    private record Definition(ResourceLocation id, Predicate<ItemStack> input, List<ItemStack> seeds, Ingredient soil,
                               List<Drop> drops, BlockState display, int ticks, boolean debitSeed) {}
 
     private ImportedPlanting() {}
@@ -28,8 +28,11 @@ public final class ImportedPlanting {
                 .map(ItemStack::copy).toList();
     }
     public static CropSource find(Level level,ItemStack seed) {
-        return definitions(level).stream().filter(recipe->recipe.input.test(seed)).findFirst()
-                .map(recipe->(CropSource)new Source(recipe,seed.copyWithCount(1))).orElse(null);
+        for (var recipe : definitions(level)) {
+            if (Boolean.TRUE.equals(CropSources.probe("resolve", recipe.id.toString(), seed,
+                    () -> recipe.input.test(seed)))) return new Source(recipe, seed.copyWithCount(1));
+        }
+        return null;
     }
     private static synchronized List<Definition> definitions(Level level) {
         return CACHE.computeIfAbsent(level.getRecipeManager(),ignored->{
@@ -38,16 +41,19 @@ public final class ImportedPlanting {
             boolean mek = ModList.get().isLoaded("mekmm");
             for (var recipe : level.getRecipeManager().getRecipes().stream()
                     .sorted(Comparator.comparing(Recipe::getId)).toList()) {
-                var serializer = BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
-                if (serializer == null) continue;
-                Definition entry = switch (serializer.toString()) {
-                    case "immersiveengineering:cloche" -> cloche ? Cloche.read(recipe) : null;
-                    case "mekmm:planting" -> mek ? Mek.read(recipe) : null;
-                    default -> null;
-                };
+                var entry = CropSources.probe("import", recipe.getId().toString(), ItemStack.EMPTY, () -> {
+                    var serializer = BuiltInRegistries.RECIPE_SERIALIZER.getKey(recipe.getSerializer());
+                    if (serializer == null) return null;
+                    return switch (serializer.toString()) {
+                        case "immersiveengineering:cloche" -> cloche ? Cloche.read(recipe) : null;
+                        case "mekmm:planting" -> mek ? Mek.read(recipe) : null;
+                        default -> null;
+                    };
+                });
                 if (entry != null && !entry.seeds.isEmpty() && !entry.drops.isEmpty()) result.add(entry);
             }
-            return List.copyOf(result);
+            // A glasshouse definition carries explicit soil and duration, then MekMM fills gaps.
+            return result.stream().sorted(Comparator.comparing(Definition::debitSeed)).toList();
         });
     }
 
@@ -56,7 +62,7 @@ public final class ImportedPlanting {
             if (!(recipe instanceof blusunrize.immersiveengineering.api.crafting.ClocheRecipe cloche)) return null;
             var drops = cloche.outputs.stream().map(output -> output.get()).filter(stack -> !stack.isEmpty())
                     .map(stack -> new Drop(stack.copy(), 1)).toList();
-            return new Definition(cloche.seed::test, List.of(cloche.seed.getItems()), cloche.soil, drops,
+            return new Definition(cloche.getId(), cloche.seed::test, List.of(cloche.seed.getItems()), cloche.soil, drops,
                     cloche.renderReference.getBlock().defaultBlockState(), cloche.time, false);
         }
     }
@@ -73,12 +79,13 @@ public final class ImportedPlanting {
             if (!extra.isEmpty() && chance > 0 && chance <= 1) drops.add(new Drop(extra.copy(), chance));
             var display = seeds.isEmpty() || !(seeds.get(0).getItem() instanceof BlockItem block)
                     ? Blocks.WHEAT.defaultBlockState() : block.getBlock().defaultBlockState();
-            return new Definition(input::testType, List.copyOf(seeds), Ingredient.EMPTY, List.copyOf(drops),
+            return new Definition(planter.getId(), input::testType, List.copyOf(seeds), Ingredient.EMPTY, List.copyOf(drops),
                     display, 200, true);
         }
     }
 
     private record Source(Definition recipe,ItemStack seed) implements CropSource {
+        @Override public String provider() { return recipe.id.toString(); }
         @Override public ItemStack product() { return recipe.drops.get(0).stack.copy(); }
         @Override public List<ItemStack> previewOutputs(ServerLevel level) { return recipe.drops.stream().filter(drop->drop.chance>0).map(drop->drop.stack.copyWithCount(1)).toList(); }
         @Override public ItemStack networkSoil() {

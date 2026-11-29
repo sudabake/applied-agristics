@@ -3,7 +3,11 @@ package io.github.sudabake.appliedagristics.logic;
 import appeng.api.stacks.AEItemKey;
 import io.github.sudabake.appliedagristics.*;
 import io.github.sudabake.appliedagristics.biology.BioData;
+import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.RecipeManager;
@@ -13,29 +17,91 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 import java.util.*;
+import java.util.function.Supplier;
 
 /** Explicit pack recipe, biological/MA, optional Botany Pots, built-in data, native loot. */
 @EventBusSubscriber(modid=Agristics.ID)
 public final class CropSources {
-    private static final Map<RecipeManager,Map<AEItemKey,Optional<CropSource>>> CACHE=new WeakHashMap<>();
-    public static void invalidate() { PlantingCatalog.invalidate(); ImportedPlanting.invalidate(); synchronized(CACHE) { CACHE.clear(); } NativeSeedYield.invalidate(); Cultivations.invalidate(); }
+    private static final int CACHE_LIMIT = 4096;
+    private static final Map<RecipeManager,Lookup> CACHE = new WeakHashMap<>();
+    private static final Set<String> WARNED = new HashSet<>();
+    private static volatile long generation;
+
+    private static final class Lookup {
+        final List<PlantingRecipe> declared;
+        final LinkedHashMap<AEItemKey,Optional<CropSource>> resolved = new LinkedHashMap<>(16, .75f, true);
+
+        Lookup(RecipeManager manager) {
+            declared = manager.getAllRecipesFor(Agristics.PLANTING_TYPE.get()).stream()
+                    .sorted(Comparator.comparing(holder -> holder.getId().toString())).toList();
+        }
+    }
+
+    public static long generation() { return generation; }
+
+    public static void invalidate() {
+        PlantingCatalog.invalidate();
+        ImportedPlanting.invalidate();
+        synchronized (CACHE) { CACHE.clear(); }
+        synchronized (WARNED) { WARNED.clear(); }
+        NativeSeedYield.invalidate();
+        Cultivations.invalidate();
+        generation++;
+    }
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGH) public static void reload(net.minecraftforge.event.OnDatapackSyncEvent event) {
-        invalidate();
-        if (event.getPlayer() == null) HarvestEstimateCache.invalidate();
+        if (event.getPlayer() == null) {
+            invalidate();
+            HarvestEstimateCache.invalidate();
+        }
     }
     @SubscribeEvent public static void stop(net.minecraftforge.event.server.ServerStoppedEvent event) { invalidate(); }
     public static CropSource find(Level level,ItemStack seed) {
         if (level==null || seed.isEmpty()) return null;
-        synchronized(CACHE) {
-            return CACHE.computeIfAbsent(level.getRecipeManager(),k->new HashMap<>()).computeIfAbsent(AEItemKey.of(seed.copyWithCount(1)),k->Optional.ofNullable(resolve(level,seed.copyWithCount(1)))).orElse(null);
+        synchronized (CACHE) {
+            var lookup = CACHE.computeIfAbsent(level.getRecipeManager(), Lookup::new);
+            var resolved = lookup.resolved.computeIfAbsent(AEItemKey.of(seed), key ->
+                    Optional.ofNullable(resolve(level, seed.copyWithCount(1), lookup)));
+            if (lookup.resolved.size() > CACHE_LIMIT) lookup.resolved.remove(lookup.resolved.keySet().iterator().next());
+            return resolved.orElse(null);
         }
     }
-    private static CropSource resolve(Level level,ItemStack seed) {
+
+    public static <T> T probe(String stage, String provider, ItemStack seed, Supplier<T> lookup) {
+        try {
+            return lookup.get();
+        } catch (RuntimeException | LinkageError error) {
+            reportFailure(stage, provider, seed, error);
+            return null;
+        }
+    }
+
+    public static void reportFailure(String stage, String provider, ItemStack seed, Throwable error) {
+        var item = seed.isEmpty() ? "-" : BuiltInRegistries.ITEM.getKey(seed.getItem()).toString();
+        synchronized (WARNED) {
+            if (WARNED.size() >= 128 || !WARNED.add(stage + "/" + provider + "/" + item)) return;
+        }
+        LogUtils.getLogger().warn("Applied Agristics could not {} crop {} via {}", stage, item, provider, error);
+    }
+
+    private static CropSource resolve(Level level, ItemStack seed, Lookup lookup) {
         Declared nativeDefault=null;
-        for (var holder:level.getRecipeManager().getAllRecipesFor(Agristics.PLANTING_TYPE.get()).stream().sorted(Comparator.comparing(h->h.getId().toString())).toList()) {
+        for (var holder : lookup.declared) {
             var recipe=holder;
-            if (!recipe.seed().test(seed) || recipe.outputs().isEmpty()) continue;
-            var declared=new Declared(recipe,seed);
+            var declared = probe("resolve", holder.getId().toString(), seed, () -> {
+                if (!recipe.seed().test(seed)) return null;
+                var source = new Declared(holder.getId(), recipe, seed);
+                if (recipe.outputs().isEmpty() || recipe.outputs().stream().anyMatch(ItemStack::isEmpty))
+                    throw new IllegalArgumentException("No valid declared output");
+                if (recipe.useLoot() && recipe.lootTable().isEmpty() && source.networkSoil().isEmpty())
+                    throw new IllegalArgumentException("use_loot requires a block in its soil ingredient");
+                if (level instanceof ServerLevel server && recipe.lootTable().isPresent()) {
+                    var table = source.cachedLootTable();
+                    if (!server.getServer().getLootData().getKeys(net.minecraft.world.level.storage.loot.LootDataType.TABLE).contains(table))
+                        throw new IllegalArgumentException("Missing loot table " + table);
+                }
+                return source;
+            });
+            if (declared == null) continue;
             if (holder.getId().getNamespace().equals(Agristics.ID) && holder.getId().getPath().startsWith("native/"))
                 nativeDefault=declared;
             else return declared;
@@ -43,27 +109,37 @@ public final class CropSources {
         if (BioData.seed(seed) || Crops.seed(seed)!=null) return null;
         // Built-in tree tables define the shared tree balance even when a broad provider is present.
         if (nativeDefault!=null && nativeDefault.recipe().lootTable().isPresent()) return nativeDefault;
-        var tree=NativeTrees.find(level,seed);
+        var tree=probe("resolve", "native tree", seed, () -> NativeTrees.find(level,seed));
         if(tree!=null) return tree;
         var provided=net.minecraftforge.fml.ModList.get().isLoaded("botanypots")
-                ? io.github.sudabake.appliedagristics.compat.botany.BotanyCrops.find(level,seed) : null;
+                ? probe("resolve", "botanypots", seed, () -> io.github.sudabake.appliedagristics.compat.botany.BotanyCrops.find(level,seed)) : null;
         if(provided!=null) return provided;
         if(nativeDefault!=null) return nativeDefault;
         // Standard native crops keep their real block loot. Other machine recipes fill missing plants.
-        if(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(seed.getItem()).getNamespace().equals("minecraft")
-                && Harvests.mature(seed)!=null) return null;
-        return ImportedPlanting.find(level,seed);
+        if (BuiltInRegistries.ITEM.getKey(seed.getItem()).getNamespace().equals("minecraft")) {
+            if (level instanceof ServerLevel server) {
+                if (!Cultivations.nativeProduct(seed, server).isEmpty()) return null;
+            } else if (probe("resolve", "native crop", seed, () -> Harvests.mature(seed)) != null) {
+                return null;
+            }
+        }
+        return probe("resolve", "imported planting", seed, () -> ImportedPlanting.find(level,seed));
     }
     public static BlockState display(Level level,ItemStack seed) {
         var source=find(level,seed);
         if(source!=null) return source.display();
         if(seed.getItem() instanceof BlockItem item && item.getBlock() instanceof SaplingBlock) return item.getBlock().defaultBlockState();
-        return Harvests.mature(seed);
+        return probe("display", "native crop", seed, () -> Harvests.mature(seed));
+    }
+    public static String provider(Level level, ItemStack seed) {
+        var source = find(level, seed);
+        return source == null ? "native crop" : source.provider();
     }
     public static boolean soil(Level level,ItemStack seed,ItemStack soil) { var source=find(level,seed); return source==null ? Crops.farmland(soil) : source.acceptsSoil(soil); }
     public static int ticks(Level level,ItemStack seed,int fallback) { var source=find(level,seed); return source==null ? fallback : source.ticks(); }
     public static int ticks(Level level,BlockPos pos,ItemStack seed,ItemStack soil,int fallback) { var source=find(level,seed); return source==null ? fallback : source.ticks(level,pos,soil); }
-    private record Declared(PlantingRecipe recipe,ItemStack seed) implements CropSource {
+    private record Declared(ResourceLocation id, PlantingRecipe recipe, ItemStack seed) implements CropSource {
+        @Override public String provider() { return id.toString(); }
         @Override public ItemStack product() { return recipe.outputs().get(0).copy(); }
         @Override public List<ItemStack> previewOutputs(ServerLevel level) {
             if (recipe.lootTable().isPresent())
@@ -76,10 +152,15 @@ public final class CropSources {
         }
         @Override public BlockState display() { return recipe.display(); }
         @Override public int ticks() { return recipe.ticks(); }
-        @Override public ItemStack networkSoil() { return recipe.soil().isEmpty() ? Harvests.networkSoil() : recipe.soil().getItems().length==0 ? ItemStack.EMPTY : recipe.soil().getItems()[0].copyWithCount(1); }
+        @Override public ItemStack networkSoil() {
+            if (recipe.soil().isEmpty()) return Harvests.networkSoil();
+            return Arrays.stream(recipe.soil().getItems()).filter(stack -> !stack.isEmpty())
+                    .filter(stack -> !recipe.useLoot() || recipe.lootTable().isPresent() || stack.getItem() instanceof BlockItem)
+                    .findFirst().map(stack -> stack.copyWithCount(1)).orElse(ItemStack.EMPTY);
+        }
         @Override public boolean acceptsSoil(ItemStack soil) { return recipe.soil().isEmpty() ? Crops.farmland(soil) : recipe.soil().test(soil); }
         @Override public boolean canGrow(ServerLevel level,BlockPos pos,ItemStack soil) {
-            return acceptsSoil(soil) && (!recipe.useLoot() || soil.getItem() instanceof BlockItem && Harvests.inField(level,pos,display(),soil,()->display().canSurvive(level,pos.above())));
+            return acceptsSoil(soil) && (recipe.lootTable().isPresent() || !recipe.useLoot() || soil.getItem() instanceof BlockItem && Harvests.inField(level,pos,display(),soil,()->display().canSurvive(level,pos.above())));
         }
         @Override public boolean reproduces() { return recipe.reproduces() || !recipe.useLoot() && recipe.outputs().stream().anyMatch(s->ItemStack.isSameItemSameTags(s,seed)); }
         @Override public List<ItemStack> harvest(ServerLevel level,BlockPos pos,ItemStack soil) {

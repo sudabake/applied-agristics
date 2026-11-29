@@ -2,24 +2,230 @@ package io.github.sudabake.appliedagristics.testing;
 
 import appeng.api.stacks.AEItemKey;
 import io.github.sudabake.appliedagristics.Agristics;
+import io.github.sudabake.appliedagristics.Balance;
+import io.github.sudabake.appliedagristics.Cultivations;
+import io.github.sudabake.appliedagristics.biology.BioData;
+import io.github.sudabake.appliedagristics.biology.BioLootCatalog;
+import io.github.sudabake.appliedagristics.block.EarlyPlanter;
+import io.github.sudabake.appliedagristics.block.SeedStorage;
+import io.github.sudabake.appliedagristics.network.Messages;
+import appeng.api.config.Actionable;
 import io.github.sudabake.appliedagristics.logic.*;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.*;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.*;
+import net.minecraft.world.item.crafting.*;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SaplingBlock;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
 @PrefixGameTestTemplate(false)
 public final class PlantingCompatibilityTests {
+    static final ResourceLocation SAPLING_WITHOUT_GROWER=new ResourceLocation(Agristics.ID,"test_sapling_without_grower");
+    static final ResourceLocation FAILING_CROP=new ResourceLocation(Agristics.ID,"test_failing_harvest");
+
+    @GameTest(template="empty", templateNamespace=Agristics.ID)
+    public static void nativeTreeLookupSkipsSaplingsWithoutGrowers(GameTestHelper h) {
+        var seed=new ItemStack(BuiltInRegistries.ITEM.get(SAPLING_WITHOUT_GROWER));
+        h.assertTrue(!seed.isEmpty(),"The unsupported sapling is present in the item registry");
+        h.assertTrue(NativeTrees.find(h.getLevel(),seed)==null,
+                "A sapling with custom growth can fall back to another planting provider");
+        h.assertTrue(!Harvests.seed(seed, h.getLevel()), "An unsupported sapling cannot be collected as a seed");
+        var catalog = PlantingCatalog.serialize(h.getLevel());
+        h.assertTrue(!catalog.isEmpty() && catalog.stream().map(CompoundTag.class::cast).noneMatch(tag ->
+                        ItemStack.of(tag.getCompound("seed")).is(seed.getItem())),
+                "An unsupported sapling cannot hide other crops or show up as a seed-only recipe");
+        h.succeed();
+    }
+
+    @GameTest(template="empty", templateNamespace=Agristics.ID)
+    public static void invalidDeclaredCropFallsBackWithoutBlockingCatalog(GameTestHelper h) {
+        var level = h.getLevel();
+        var manager = level.getRecipeManager();
+        var old = new ArrayList<>(manager.getRecipes());
+        var recipes = new ArrayList<Recipe<?>>(old);
+        var seed = new ItemStack(Items.COOKIE);
+        var wheat = Blocks.WHEAT.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.CropBlock.AGE, 7);
+        var output = List.of(new ItemStack(Items.WHEAT));
+        recipes.add(new PlantingRecipe(new ResourceLocation("appliedagristics:test/a_non_block_soil"), Ingredient.of(Items.COOKIE), Ingredient.of(Items.STICK), output, wheat, true, 20, false, Optional.empty()));
+        recipes.add(new PlantingRecipe(new ResourceLocation("appliedagristics:test/b_missing_table"), Ingredient.of(Items.COOKIE), Ingredient.EMPTY, output, wheat, false, 20, false,
+                        Optional.of(new ResourceLocation("appliedagristics:test/nonexistent_loot_table"))));
+        recipes.add(new PlantingRecipe(new ResourceLocation("appliedagristics:test/c_valid_soil"), Ingredient.of(Items.COOKIE), Ingredient.of(Items.STICK, Blocks.FARMLAND.asItem()),
+                        output, wheat, true, 20, false, Optional.empty()));
+        try {
+            manager.replaceRecipes(recipes);
+            CropSources.invalidate();
+            var source = CropSources.find(level, seed);
+            h.assertTrue(source != null && source.provider().endsWith("/c_valid_soil")
+                    && source.networkSoil().is(Blocks.FARMLAND.asItem()), "Invalid rules must not shadow valid soil");
+            h.assertTrue(source.harvestNetwork(level, h.absolutePos(BlockPos.ZERO)).stream().anyMatch(drop -> drop.is(Items.WHEAT)),
+                    "The selected rule can run real drops in the ME array");
+            h.assertTrue(!PlantingCatalog.serialize(level).isEmpty(), "Other entries still reach the login catalog");
+        } finally {
+            manager.replaceRecipes(old);
+            CropSources.invalidate();
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="empty", templateNamespace=Agristics.ID, timeoutTicks=240)
+    public static void harvestFailureOnlyPausesAffectedCrop(GameTestHelper h) {
+        var level = h.getLevel();
+        var fixture = PlanterFixture.install(level, h.absolutePos(new BlockPos(2,1,1)), true);
+        h.runAtTickTime(100, () -> {
+            var manager = level.getRecipeManager();
+            var old = new ArrayList<>(manager.getRecipes());
+            var recipes = new ArrayList<Recipe<?>>(old);
+            var badSeed = new ItemStack(Items.COOKIE);
+            var recipe = new PlantingRecipe(new ResourceLocation("appliedagristics:test/failing_harvest"), Ingredient.of(Items.COOKIE), Ingredient.of(Blocks.FARMLAND),
+                    List.of(new ItemStack(Items.DIAMOND)), BuiltInRegistries.BLOCK.get(FAILING_CROP).defaultBlockState(),
+                    true, 20, false, Optional.empty());
+            recipes.add(recipe);
+            try {
+                manager.replaceRecipes(recipes);
+                CropSources.invalidate();
+                var planter = fixture.controller();
+                var badKey = AEItemKey.of(badSeed);
+                fixture.seeds().add(badKey, 1);
+                fixture.seeds().add(AEItemKey.of(new ItemStack(Items.WHEAT_SEEDS)), 1);
+                var badId = Cultivations.id(badSeed,level);
+                var goodId = Cultivations.id(new ItemStack(Items.WHEAT_SEEDS),level);
+                planter.configure(badId, true, -1);
+                planter.configure(goodId, true, -1);
+                var bad = planter.tasks.get(badId);
+                bad.progress = 20;
+                planter.tasks.get(goodId).progress = Balance.LATE_TICKS.get();
+                planter.step();
+                h.assertTrue(bad.status.equals("crop_error") && bad.progress >= 20 && fixture.seeds().used(badKey) == 0,
+                        "Failed output retains paid progress and releases occupied seeds");
+                h.assertTrue(fixture.producedCount(AEItemKey.of(new ItemStack(Items.WHEAT))) > 0
+                                && fixture.producedCount(AEItemKey.of(new ItemStack(Items.DIAMOND))) == 0,
+                        "The healthy task produces while the failed rule produces nothing");
+                double savedWork = bad.progress;
+                planter.step();
+                h.assertTrue(bad.progress == savedWork && fixture.seeds().extractFree(badKey, 1, Actionable.MODULATE) == 1,
+                        "Paused work is not charged repeatedly and the seed remains withdrawable");
+                var early = new EarlyPlanter(h.absolutePos(new BlockPos(1,1,4)), Agristics.EARLY.get().defaultBlockState());
+                early.setLevel(level);
+                early.items.setStackInSlot(0, badSeed);
+                early.items.setStackInSlot(1, new ItemStack(Blocks.FARMLAND));
+                early.step();
+                h.assertTrue(early.status.equals("crop_error") && early.items.getStackInSlot(2).isEmpty(),
+                        "The same faulty loot callback pauses the basic planter");
+
+                var repaired = new ArrayList<Recipe<?>>(old);
+                repaired.add(new PlantingRecipe(new ResourceLocation("appliedagristics:test/fixed_harvest"), Ingredient.of(Items.COOKIE), Ingredient.EMPTY, List.of(new ItemStack(Items.DIAMOND)),
+                                Blocks.WHEAT.defaultBlockState(), false, 20, false, Optional.empty()));
+                manager.replaceRecipes(repaired);
+                CropSources.reload(new net.minecraftforge.event.OnDatapackSyncEvent(level.getServer().getPlayerList(), null));
+                fixture.seeds().add(badKey, 1);
+                planter.step();
+                h.assertTrue(fixture.producedCount(AEItemKey.of(new ItemStack(Items.DIAMOND))) == 1 && bad.status.equals("growing"),
+                        "Reloading a repaired rule resumes with the retained paid work");
+            } finally {
+                manager.replaceRecipes(old);
+                CropSources.invalidate();
+            }
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="empty", templateNamespace=Agristics.ID)
+    public static void playerLoginKeepsResolvedCropData(GameTestHelper h) {
+        var level = h.getLevel();
+        var seed = new ItemStack(Items.OAK_SAPLING);
+        var before = CropSources.find(level, seed);
+        long generation = CropSources.generation();
+        var player = new net.minecraft.server.level.ServerPlayer(level.getServer(), level,
+                new com.mojang.authlib.GameProfile(UUID.randomUUID(), "CropCacheTest"));
+        CropSources.reload(new net.minecraftforge.event.OnDatapackSyncEvent(level.getServer().getPlayerList(), player));
+        h.assertTrue(before != null && before == CropSources.find(level, seed) && generation == CropSources.generation(),
+                "Joining as a single player reuses the resolved data");
+        CropSources.reload(new net.minecraftforge.event.OnDatapackSyncEvent(level.getServer().getPlayerList(), null));
+        h.assertTrue(before != CropSources.find(level, seed) && generation != CropSources.generation(),
+                "Reloading all datapacks invalidates the resolved data");
+        h.succeed();
+    }
+
+    @GameTest(template="empty", templateNamespace=Agristics.ID)
+    public static void seedVaultKeepsLegacyOverflowAndSpecies(GameTestHelper h) {
+        var pos = new BlockPos(1,1,1);
+        h.setBlock(pos, Agristics.SEEDS.get());
+        SeedStorage vault = (SeedStorage) h.getBlockEntity(pos);
+        var registries = h.getLevel().registryAccess();
+        var cow = AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(), new ResourceLocation("minecraft:cow")));
+        var pig = AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(), new ResourceLocation("minecraft:pig")));
+        var legacy = vault.saveWithFullMetadata();
+        var seeds = new ListTag();
+        for (var seed : Map.of(cow, 800L, pig, 32L).entrySet()) {
+            var entry = new CompoundTag();
+            entry.put("key", seed.getKey().toTag());
+            entry.putLong("count", seed.getValue());
+            seeds.add(entry);
+        }
+        legacy.put("seeds", seeds);
+        legacy.putBoolean("autoCollect", true);
+        long previous = Balance.ME_SEEDS_PER_TYPE.get();
+        try {
+            Balance.ME_SEEDS_PER_TYPE.set(256L);
+            vault.load(legacy);
+            h.assertTrue(vault.count(cow) == 800 && vault.count(pig) == 32 && vault.add(cow, 1) == 0,
+                    "Legacy quantities and variant keys survive; only new insertion is capped");
+            h.assertTrue(vault.extractFree(cow, 550, Actionable.MODULATE) == 550 && vault.add(cow, 10) == 6,
+                    "Removing old stock reopens only the remaining capacity");
+            vault.load(vault.saveWithFullMetadata());
+            h.assertTrue(vault.count(cow) == 256 && vault.count(pig) == 32,
+                    "Each biological species round-trips independently");
+        } finally {
+            Balance.ME_SEEDS_PER_TYPE.set(previous);
+        }
+        h.succeed();
+    }
+
+    @GameTest(template="empty", templateNamespace=Agristics.ID)
+    public static void largeCatalogUsesDecodablePages(GameTestHelper h) {
+        var planting = new ListTag();
+        for (int i = 0; i < 1500; i++) {
+            var row = new CompoundTag();
+            row.putInt("order", i);
+            row.putString("representative_item_data", "data".repeat(256));
+            planting.add(row);
+        }
+        h.assertTrue(planting.sizeInBytes() > 2 * 1024 * 1024, "Fixture exceeds the single-packet NBT budget");
+        var pages = BioLootCatalog.splitCatalog(new ListTag(), planting);
+        h.assertTrue(pages.size() > 1, "Pages are bounded by decoded size");
+        int index = 0;
+        for (int i = 0; i < pages.size(); i++) {
+            var buffer = new FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+            try {
+                buffer.writeNbt(pages.get(i));
+                var page = buffer.readNbt();
+                h.assertTrue(page.getInt("page") == i && page.getBoolean("last") == (i == pages.size()-1),
+                        "Pages preserve their sequence and completion marker");
+                for (var raw : page.getList("planting", Tag.TAG_COMPOUND))
+                    h.assertTrue(((CompoundTag) raw).getInt("order") == index++, "Rows remain ordered");
+            } finally { buffer.release(); }
+        }
+        h.assertTrue(index == planting.size(), "Every catalog row survives the network codec");
+        h.succeed();
+    }
+
     @GameTest(template="empty", templateNamespace=Agristics.ID)
     public static void nativeAndModdedSaplingsUseTheirActualTreeDefinitions(GameTestHelper h) {
         var names=new LinkedHashSet<>(List.of("minecraft:oak_sapling","occultism:otherworld_sapling",
                 "ars_nouveau:green_archwood_sapling","ars_nouveau:blue_archwood_sapling",
                 "ars_nouveau:red_archwood_sapling","ars_nouveau:purple_archwood_sapling"));
         for(var item:BuiltInRegistries.ITEM)
-            if(item instanceof BlockItem block && block.getBlock() instanceof net.minecraft.world.level.block.SaplingBlock)
+            if(item instanceof BlockItem block && block.getBlock() instanceof SaplingBlock sapling
+                    && ((io.github.sudabake.appliedagristics.mixin.SaplingAccessor)sapling).agristicsTreeGrower()!=null)
                 names.add(BuiltInRegistries.ITEM.getKey(item).toString());
         var tested=new ArrayList<String>();
         var pos=h.absolutePos(new BlockPos(1,1,1));

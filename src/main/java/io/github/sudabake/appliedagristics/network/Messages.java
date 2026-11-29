@@ -15,7 +15,7 @@ import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class Messages {
-    private static final String PROTOCOL = "forge-2";
+    private static final String PROTOCOL = "forge-3";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
         new ResourceLocation(Agristics.ID, "main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 
@@ -78,7 +78,8 @@ public final class Messages {
         CHANNEL.messageBuilder(BiologicalCatalog.class, 2, NetworkDirection.PLAY_TO_CLIENT)
             .encoder((p, buf) -> buf.writeNbt(p.data)).decoder(buf -> new BiologicalCatalog(buf.readNbt()))
             .consumerMainThread((p, ctx) -> {
-                if (p.data != null) io.github.sudabake.appliedagristics.biology.BioLootCatalog.loadClient(p.data);
+                var player = Clientbound.player();
+                if (p.data != null && player != null) io.github.sudabake.appliedagristics.biology.BioLootCatalog.receiveClientPage(p.data, player.level().registryAccess());
             }).add();
         CHANNEL.messageBuilder(BuildConflicts.class, 3, NetworkDirection.PLAY_TO_CLIENT)
             .encoder(BuildConflicts::write).decoder(BuildConflicts::read)

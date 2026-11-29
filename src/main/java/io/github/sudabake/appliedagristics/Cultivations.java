@@ -1,12 +1,12 @@
 package io.github.sudabake.appliedagristics;
 import io.github.sudabake.appliedagristics.logic.Harvests;
+import io.github.sudabake.appliedagristics.logic.CropSources;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.*;
-import net.minecraft.world.level.block.Blocks;
 import java.util.*;
 /** Common crop identity used by seed storage and stock targets. */
 public final class Cultivations {
@@ -19,8 +19,8 @@ public final class Cultivations {
         public ItemStack seedStack() { return seedTemplate!=null ? seedTemplate.copyWithCount(1) : biology == null ? new ItemStack(getSeedsItem) : io.github.sudabake.appliedagristics.biology.BioData.withIdentity(getSeedsItem, biology); }
         public ItemStack essenceStack() { return outputTemplate!=null ? outputTemplate.copyWithCount(1) : biology == null ? new ItemStack(getEssenceItem) : io.github.sudabake.appliedagristics.biology.BioData.withIdentity(getEssenceItem, biology); }
     }
-    private static final Map<appeng.api.stacks.AEItemKey, Entry> ORDINARY = new HashMap<>();
-    private static final Map<appeng.api.stacks.AEItemKey,ResourceLocation> VARIANTS=new HashMap<>();
+    private static final Map<ServerLevel, Map<Item, Optional<Item>>> ORDINARY = new WeakHashMap<>();
+    private static final LinkedHashMap<appeng.api.stacks.AEItemKey,ResourceLocation> VARIANTS = new LinkedHashMap<>(16, .75f, true);
     public static void invalidate() { synchronized(ORDINARY) { ORDINARY.clear(); } synchronized(VARIANTS) { VARIANTS.clear(); } }
     public static Entry seed(ItemStack stack, ServerLevel level, BlockPos pos) {
         var source=io.github.sudabake.appliedagristics.logic.CropSources.find(level,stack);
@@ -31,17 +31,28 @@ public final class Cultivations {
         }
         var mystical = Crops.seed(stack);
         if (mystical != null) return new Entry(id(stack,level), mystical.getSeedsItem(), mystical.getEssenceItem(), mystical.getDisplayName(),null,stack.copyWithCount(1),new ItemStack(mystical.getEssenceItem()));
-        if (!Harvests.seed(stack,level)) return null;
+        var product = nativeProduct(stack, level);
+        return product.isEmpty() ? null : new Entry(id(stack,level), stack.getItem(), product.getItem(),
+                stack.getHoverName(), null, stack.copyWithCount(1), product);
+    }
+
+    public static ItemStack nativeProduct(ItemStack stack, ServerLevel level) {
+        if (!(stack.getItem() instanceof BlockItem item)) return ItemStack.EMPTY;
+        Optional<Item> product;
         synchronized (ORDINARY) {
-            var key=appeng.api.stacks.AEItemKey.of(stack.copyWithCount(1)); var cached = ORDINARY.get(key); if (cached != null) return cached;
-            var drops = Harvests.harvest(level, pos, stack.copyWithCount(1), new ItemStack(Blocks.FARMLAND));
-            var edibleSeed = stack.getItem().getFoodProperties(stack, null) != null
-                ? drops.stream().filter(d -> d.is(stack.getItem())).findFirst().orElse(ItemStack.EMPTY) : ItemStack.EMPTY;
-            var product = !edibleSeed.isEmpty() ? edibleSeed : drops.stream().filter(d -> !d.is(stack.getItem())).findFirst().orElse(drops.isEmpty() ? ItemStack.EMPTY : drops.get(0));
-            if (product.isEmpty()) return null;
-            var entry = new Entry(id(stack,level), stack.getItem(), product.getItem(), stack.getHoverName(),null,stack.copyWithCount(1),product.copyWithCount(1));
-            ORDINARY.put(key, entry); return entry;
+            product = ORDINARY.computeIfAbsent(level, ignored -> new IdentityHashMap<>()).computeIfAbsent(item,
+                    key -> Optional.ofNullable(CropSources.probe("identify primary output", "native crop", stack, () -> {
+                        var outputs = Harvests.nativeProducts(level, new ItemStack(item));
+                        // The standard melon table also lists the Silk Touch block.
+                        if (item == Items.MELON_SEEDS && outputs.contains(Items.MELON_SLICE))
+                            return Items.MELON_SLICE;
+                        if (outputs.contains(item) && new ItemStack(item).isEdible())
+                            return item;
+                        return outputs.stream().filter(output -> output != item).findFirst()
+                                .orElse(outputs.isEmpty() ? null : outputs.get(0));
+                    })));
         }
+        return product.map(ItemStack::new).orElse(ItemStack.EMPTY);
     }
     public static Entry byId(ResourceLocation id, ServerLevel level, BlockPos pos) {
         var entity = io.github.sudabake.appliedagristics.biology.BioData.entityId(id);
@@ -57,13 +68,15 @@ public final class Cultivations {
         var base=id(stack);
         if (!stack.hasTag() || io.github.sudabake.appliedagristics.biology.BioData.seed(stack) || level==null) return base;
         synchronized(VARIANTS) {
-            return VARIANTS.computeIfAbsent(appeng.api.stacks.AEItemKey.of(stack.copyWithCount(1)),key->{
+            var variant = VARIANTS.computeIfAbsent(appeng.api.stacks.AEItemKey.of(stack),key->{
                 var data = canonicalTag(stack.copyWithCount(1).save(new net.minecraft.nbt.CompoundTag()));
                 try {
                     var digest=java.security.MessageDigest.getInstance("SHA-256").digest(data.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     return new ResourceLocation(Agristics.ID,"variant/"+base.getNamespace()+"/"+base.getPath()+"/"+java.util.HexFormat.of().formatHex(digest));
                 } catch (java.security.NoSuchAlgorithmException error) { throw new IllegalStateException(error); }
             });
+            if (VARIANTS.size() > 4096) VARIANTS.remove(VARIANTS.keySet().iterator().next());
+            return variant;
         }
     }
     private static String canonicalTag(net.minecraft.nbt.Tag tag) {

@@ -1,6 +1,7 @@
 package io.github.sudabake.appliedagristics.compat.botany;
 
 import io.github.sudabake.appliedagristics.logic.CropSource;
+import io.github.sudabake.appliedagristics.logic.CropSources;
 import io.github.sudabake.appliedagristics.logic.Harvests;
 import net.darkhax.botanypots.data.displaystate.*;
 import net.darkhax.botanypots.data.recipes.crop.BasicCrop;
@@ -23,33 +24,43 @@ public final class BotanyCrops {
     }
 
     public static List<ItemStack> seeds(Level level) {
-        return crops(level).stream().flatMap(crop -> Arrays.stream(crop.getSeed().getItems()))
-                .filter(stack -> !stack.isEmpty()).map(stack -> stack.copyWithCount(1)).toList();
+        var inputs = new ArrayList<ItemStack>();
+        for (var crop : crops(level)) {
+            var items = CropSources.probe("enumerate", crop.getId().toString(), ItemStack.EMPTY, () -> crop.getSeed().getItems());
+            if (items != null) for (var item : items) if (!item.isEmpty()) inputs.add(item.copyWithCount(1));
+        }
+        return inputs;
     }
 
     public static CropSource find(Level level, ItemStack seed) {
         for (var crop : crops(level)) {
-            if (!crop.getSeed().test(seed)) continue;
+            var source = CropSources.probe("resolve", crop.getId().toString(), seed, () -> resolve(level, seed, crop));
+            if (source != null) return source;
+        }
+        return null;
+    }
+
+    private static CropSource resolve(Level level, ItemStack seed, BasicCrop crop) {
+            if (!crop.getSeed().test(seed)) return null;
             var nativePlant = Harvests.mature(seed);
             var id = crop.getId();
             // Botany Pots 13 ships these crop records where the newer version uses derived recipes.
             if (id.getNamespace().equals("botanypots") && id.getPath().startsWith("minecraft/crop/")
-                && nativePlant != null && nativePlant.getBlock() instanceof net.minecraft.world.level.block.BushBlock) continue;
+                && nativePlant != null && nativePlant.getBlock() instanceof net.minecraft.world.level.block.BushBlock) return null;
             var soils = level.getRecipeManager().getRecipes().stream().filter(BasicSoil.class::isInstance)
                     .map(BasicSoil.class::cast)
                     .filter(soil -> crop.canGrowInSoil(level, BlockPos.ZERO, null, soil)
                             && soil.canGrowCrop(level, BlockPos.ZERO, null, crop))
                     .filter(soil -> soil.getIngredient().getItems().length != 0).toList();
-            if (soils.isEmpty()) continue;
+            if (soils.isEmpty()) return null;
             var products = crop.getResults().stream().filter(entry -> entry.getChance() > 0)
                     .map(HarvestEntry::getItem).filter(stack -> !stack.isEmpty()).toList();
+            if (products.isEmpty()) return null;
             var product = products.stream().filter(stack -> !ItemStack.isSameItemSameTags(stack, seed))
-                    .findFirst().orElse(products.isEmpty() ? seed : products.get(0));
+                    .findFirst().orElse(products.get(0));
             return new Source(crop, soils, soils.get(0).getIngredient().getItems()[0].copyWithCount(1),
                     product.copyWithCount(1), products.stream().anyMatch(stack -> ItemStack.isSameItemSameTags(stack, seed)),
                     display(crop.getDisplayStates()));
-        }
-        return null;
     }
 
     private static BlockState display(List<DisplayState> display) {
@@ -66,6 +77,7 @@ public final class BotanyCrops {
 
     private record Source(BasicCrop crop, List<BasicSoil> soils, ItemStack networkSoil,
                           ItemStack product, boolean reproduces, BlockState display) implements CropSource {
+        @Override public String provider() { return crop.getId().toString(); }
         @Override public List<ItemStack> previewOutputs(ServerLevel level) {
             return crop.getResults().stream().filter(entry -> entry.getChance() > 0).map(HarvestEntry::getItem)
                     .filter(stack -> !stack.isEmpty()).map(stack -> stack.copyWithCount(1)).toList();
