@@ -23,13 +23,21 @@ public final class TestingBootstrap {
     public static void registerTestSapling(RegisterEvent event) {
         if (!Boolean.getBoolean("appliedagristics.tests")) return;
         var id=PlantingCompatibilityTests.SAPLING_WITHOUT_GROWER;
-        event.register(Registries.BLOCK,id,() -> new SaplingBlock(null,BlockBehaviour.Properties.of()) {});
+        event.register(Registries.BLOCK,id,UnsupportedSapling::new);
         event.register(Registries.ITEM,id,() -> new BlockItem(BuiltInRegistries.BLOCK.get(id),new Item.Properties()));
-        event.register(Registries.BLOCK, PlantingCompatibilityTests.FAILING_CROP, () -> new Block(BlockBehaviour.Properties.of()) {
-            @Override public java.util.List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
-                throw new IllegalStateException("Test fixture: harvest provider failed");
-            }
-        });
+        event.register(Registries.BLOCK, PlantingCompatibilityTests.FAILING_CROP, FailingHarvest::new);
+    }
+
+    private static final class UnsupportedSapling extends SaplingBlock {
+        UnsupportedSapling() { super(null, BlockBehaviour.Properties.of()); }
+    }
+
+    private static final class FailingHarvest extends Block {
+        FailingHarvest() { super(BlockBehaviour.Properties.of()); }
+
+        @Override public java.util.List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+            throw new IllegalStateException("Test fixture: harvest provider failed");
+        }
     }
 
     @SubscribeEvent public static void register(RegisterGameTestsEvent event) {
