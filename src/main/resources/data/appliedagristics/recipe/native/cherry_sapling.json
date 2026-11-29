@@ -1,8 +1,6 @@
 {
   "type": "appliedagristics:planting",
-  "seed": {
-    "item": "minecraft:cherry_sapling"
-  },
+  "seed": "minecraft:cherry_sapling",
   "outputs": [
     {
       "id": "minecraft:cherry_log",

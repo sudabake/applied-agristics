@@ -39,7 +39,8 @@ public final class ItemTooltips {
     }
     if (!details.isEmpty()) {
       var mc = Minecraft.getInstance();
-      if (mc != null && mc.getWindow() != null && Screen.hasShiftDown()) lines.addAll(details);
+      if (mc != null && mc.getWindow() != null && (com.mojang.blaze3d.platform.InputConstants.isKeyDown(mc.getWindow(), org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT)
+            || com.mojang.blaze3d.platform.InputConstants.isKeyDown(mc.getWindow(), org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SHIFT))) lines.addAll(details);
       else
         lines.add(
             Component.translatable(

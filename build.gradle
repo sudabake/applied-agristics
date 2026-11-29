@@ -5,7 +5,7 @@ plugins {
 version = mod_version
 group = 'io.github.sudabake.appliedagristics'
 base { archivesName = 'applied-agristics' }
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 repositories {
     mavenCentral { content { excludeGroup 'maven.modrinth' } }
     maven { url = 'https://maven.blamejared.com'; content { includeGroupByRegex 'mezz\\.jei.*' } }
@@ -33,43 +33,31 @@ neoForge {
     }
     mods { appliedagristics { sourceSet(sourceSets.main) } }
 }
+def ftbMods = providers.gradleProperty('ftbMods').map { file(it) }.orElse(file('build/ftb-evolution-2/mods'))
 dependencies {
-    compileOnly "mezz.jei:jei-1.21.1-common-api:${jei_version}"
-    compileOnly "mezz.jei:jei-1.21.1-neoforge-api:${jei_version}"
-    compileOnly "maven.modrinth:botany-pots:21.1.44"
-    compileOnly "maven.modrinth:bookshelf-lib:21.1.81"
-    compileOnly "maven.modrinth:jade:15.10.6+neoforge"
-    if (project.hasProperty('jadeTests')) runtimeOnly "maven.modrinth:jade:15.10.6+neoforge"
-    if (project.hasProperty('jdteJar')) runtimeOnly files(project.property('jdteJar'))
-    if (project.hasProperty('justDireThingsJar')) runtimeOnly files(project.property('justDireThingsJar'))
-    if (project.hasProperty('curiosJar')) runtimeOnly files(project.property('curiosJar'))
-    if (project.hasProperty('botanyTests')) {
-        runtimeOnly "maven.modrinth:botany-pots:21.1.44"
-        runtimeOnly "maven.modrinth:bookshelf-lib:21.1.81"
-        if (project.hasProperty('prickleJar')) runtimeOnly files(project.property('prickleJar'))
-        else runtimeOnly "maven.modrinth:prickle:21.1.11"
-    }
-    if (project.hasProperty('botanyTreesJar')) runtimeOnly files(project.property('botanyTreesJar'))
-    if (project.hasProperty('performanceReferenceJar')) runtimeOnly files(project.property('performanceReferenceJar'))
-    if (project.hasProperty('compatReferenceJars')) runtimeOnly files(project.property('compatReferenceJars').split(';'))
-    if (project.hasProperty('compatReferenceJarsFile')) runtimeOnly files(file(project.property('compatReferenceJarsFile')).readLines('UTF-8').findAll { !it.isBlank() })
-    if (project.hasProperty('jeiTests')) {
-        if (project.hasProperty('jeiJar')) runtimeOnly files(project.property('jeiJar'))
-        else runtimeOnly "mezz.jei:jei-1.21.1-neoforge:${jei_version}"
-    }
-    if (project.hasProperty('compatTests')) runtimeOnly "maven.modrinth:farmers-delight:1.21.1-1.2.11"
-    implementation "maven.modrinth:ae2:${ae2_version}"
-    implementation "maven.modrinth:mystical-agriculture:${ma_version}"
-    implementation "maven.modrinth:cucumber:${cucumber_version}"
-    implementation "maven.modrinth:guideme:${guideme_version}"
+    implementation files(
+        new File(ftbMods.get(), 'appliedenergistics2-26.1.13-beta.jar'),
+        new File(ftbMods.get(), 'MysticalAgriculture-26.1.2-9.0.11.jar'),
+        new File(ftbMods.get(), 'Cucumber-26.1.2-9.0.8.jar'),
+        new File(ftbMods.get(), 'guideme-26.1.17-beta.jar')
+    )
+    compileOnly files(
+        new File(ftbMods.get(), 'jei-26.1.2-neoforge-29.54.0.123.jar'),
+        new File(ftbMods.get(), 'Jade-mc26.1-NeoForge-26.1.12.jar')
+    )
+    if (project.hasProperty('jeiTests')) runtimeOnly files(
+        new File(ftbMods.get(), 'jei-26.1.2-neoforge-29.54.0.123.jar'),
+        new File(ftbMods.get(), 'mezz_config-26.1.2-neoforge-0.7.1-standalone.jar')
+    )
+    if (project.hasProperty('jadeTests')) runtimeOnly files(new File(ftbMods.get(), 'Jade-mc26.1-NeoForge-26.1.12.jar'))
     testImplementation platform('org.junit:junit-bom:5.11.4')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
-tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.compilerArgs += ['-Xmaxerrs', '1000'] }
 tasks.named('test') { useJUnitPlatform() }
 processResources {
-    def metadata = [version: project.version, neo_min_version: project.findProperty('neo_min_version') ?: '21.1.241', guideme_min_version: project.findProperty('guideme_min_version') ?: '21.1.17']
+    def metadata = [version: project.version, neo_min_version: project.findProperty('neo_min_version') ?: '26.1.2.129', guideme_min_version: project.findProperty('guideme_min_version') ?: '26.1.17-beta']
     inputs.properties(metadata)
     filesMatching('META-INF/neoforge.mods.toml') { expand metadata }
 }

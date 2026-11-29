@@ -24,12 +24,12 @@ public final class MachineMenu extends appeng.menu.AEBaseMenu
 
   @Override
   public int getCurrentProgress() {
-    return state.getInt("progress");
+    return state.getIntOr("progress", 0);
   }
 
   @Override
   public int getMaxProgress() {
-    return Math.max(1, state.getInt("duration"));
+    return Math.max(1, state.getIntOr("duration", 0));
   }
 
   private long lastSync = -1;
@@ -71,7 +71,7 @@ public final class MachineMenu extends appeng.menu.AEBaseMenu
     this.machine = machine;
     this.player = inventory.player;
     if (machine instanceof NetworkPlanter
-        && inventory.player.getPersistentData().getBoolean("appliedagristics.hideOrdinary"))
+        && inventory.player.getPersistentData().getBooleanOr("appliedagristics.hideOrdinary", false))
       search = "hide_ordinary";
     var layout = MachineMenuLayout.forMachine(machine);
     for (var slot : layout.slots()) addMachineSlot(slot.index(), slot.x(), slot.y(), slot.output());
@@ -94,6 +94,11 @@ public final class MachineMenu extends appeng.menu.AEBaseMenu
       boolean upgrade = index >= (machine instanceof MEBioCultivator ? 4 : 2);
       var inventory =
           new appeng.api.inventories.InternalInventory() {
+            @Override
+            public net.neoforged.neoforge.transfer.ResourceHandler<net.neoforged.neoforge.transfer.item.ItemResource> toResourceHandler() {
+              return machine.menuInventory();
+            }
+
             @Override
             public int size() {
               return machine.items.getSlots();
@@ -131,7 +136,7 @@ public final class MachineMenu extends appeng.menu.AEBaseMenu
               return !output && super.mayPlace(stack);
             }
           };
-      if (upgrade) slot.setIcon(appeng.client.gui.Icon.BACKGROUND_UPGRADE);
+      if (upgrade) slot.setIcon(appeng.util.Icon.BACKGROUND_UPGRADE);
       if (!upgrade) slot.setEmptyTooltip(() -> java.util.List.of(
           net.minecraft.network.chat.Component.translatable(output
               ? "gui.appliedagristics.output" : "gui.appliedagristics.altar_inputs")));
@@ -160,7 +165,7 @@ public final class MachineMenu extends appeng.menu.AEBaseMenu
 
           @Override
           public ItemStack remove(int amount) {
-            if (amount > 0 && !player.level().isClientSide && machine instanceof ItemPort port)
+            if (amount > 0 && !player.level().isClientSide() && machine instanceof ItemPort port)
               port.releaseForManualExtraction(getItem());
             return super.remove(amount);
           }
@@ -168,7 +173,7 @@ public final class MachineMenu extends appeng.menu.AEBaseMenu
           @Override
           public void set(ItemStack stack) {
             var previous = getItem();
-            if (!player.level().isClientSide
+            if (!player.level().isClientSide()
                 && machine instanceof ItemPort port
                 && !previous.isEmpty()
                 && (!ItemStack.isSameItemSameComponents(previous, stack)
@@ -189,7 +194,7 @@ public final class MachineMenu extends appeng.menu.AEBaseMenu
   @Override
   public void broadcastChanges() {
     if (player instanceof ServerPlayer server && machine instanceof EarlyPlanter early
-        && early.harvestFlash()!=state.getBoolean("harvestFlash")) sync(server);
+        && early.harvestFlash()!=state.getBooleanOr("harvestFlash", false)) sync(server);
     super.broadcastChanges();
     if (player instanceof ServerPlayer server && server.level().getGameTime() - lastSync >= 20)
       sync(server);
@@ -225,7 +230,7 @@ public final class MachineMenu extends appeng.menu.AEBaseMenu
     if (index < machineSlots) {
       if (!moveItemStackTo(stack, machineSlots, slots.size(), true)) return ItemStack.EMPTY;
     } else if (!moveToMachineInputs(stack)) return ItemStack.EMPTY;
-    if (index < machineSlots && !player.level().isClientSide && machine instanceof ItemPort port)
+    if (index < machineSlots && !player.level().isClientSide() && machine instanceof ItemPort port)
       port.releaseForManualExtraction(original);
     if (stack.isEmpty()) slot.setByPlayer(ItemStack.EMPTY);
     else slot.setChanged();

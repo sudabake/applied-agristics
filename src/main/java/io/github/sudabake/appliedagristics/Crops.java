@@ -4,7 +4,7 @@ import com.blakebr0.mysticalagriculture.api.crop.Crop;
 import com.blakebr0.mysticalagriculture.registry.CropRegistry;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.FarmlandBlock;
 import java.util.List;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -39,6 +39,6 @@ public final class Crops {
         return id.getNamespace().equals("mysticalagriculture") && id.getPath().endsWith("_essence");
     }
     public static boolean farmland(ItemStack stack) {
-        return stack.getItem() instanceof BlockItem item && item.getBlock() instanceof FarmBlock;
+        return stack.getItem() instanceof BlockItem item && item.getBlock() instanceof FarmlandBlock;
     }
 }

@@ -1,4 +1,8 @@
 package io.github.sudabake.appliedagristics.logic;
+import net.minecraft.world.level.saveddata.SavedDataType;
+import net.minecraft.resources.Identifier;
+
+import io.github.sudabake.appliedagristics.registry.StackTags;
 
 import appeng.api.stacks.AEItemKey;
 import com.mojang.serialization.JsonOps;
@@ -27,8 +31,9 @@ public final class HarvestEstimateCache extends SavedData {
     private static final int RARE_LEARNING_LIMIT = 65536;
     private static final int RARE_OBSERVATIONS = 1024;
     private static final int MAX_HISTORY = 1_000_000;
-    private static final Factory<HarvestEstimateCache> FACTORY =
-            new Factory<>(HarvestEstimateCache::new, HarvestEstimateCache::load);
+    private static final SavedDataType<HarvestEstimateCache> TYPE = new SavedDataType<>(
+            Identifier.withDefaultNamespace(NAME), level -> new HarvestEstimateCache(),
+            level -> CompoundTag.CODEC.xmap(tag -> load(tag, level.registryAccess()), data -> data.save(new CompoundTag(), level.registryAccess())));
     private static long generation;
     private long currentGeneration = generation;
     private String savedEnvironment = "";
@@ -36,7 +41,7 @@ public final class HarvestEstimateCache extends SavedData {
     private final Map<ResourceKey<LootTable>, String> tableSignatures = new HashMap<>();
     private final LinkedHashMap<Key, Estimate> entries = new LinkedHashMap<>(16, .75f, true);
 
-    private record Key(AEItemKey seed, AEItemKey soil, String state, ResourceLocation biome,
+    private record Key(AEItemKey seed, AEItemKey soil, String state, Identifier biome,
                        ResourceKey<LootTable> table) {}
 
     private static final class Estimate {
@@ -53,7 +58,7 @@ public final class HarvestEstimateCache extends SavedData {
     }
 
     public static HarvestEstimateCache get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(FACTORY, NAME);
+        return level.getDataStorage().computeIfAbsent(TYPE);
     }
 
     public static void invalidate() {
@@ -85,7 +90,7 @@ public final class HarvestEstimateCache extends SavedData {
                     .result().map(json -> fingerprint(json.toString())).orElse("");
         });
         var key = new Key(AEItemKey.of(seed), AEItemKey.of(soil), state.toString(),
-                level.getBiome(pos).unwrapKey().orElseThrow().location(), table);
+                level.getBiome(pos).unwrapKey().orElseThrow().identifier(), table);
         var estimate = entries.computeIfAbsent(key, ignored -> new Estimate());
         if (!signature.equals(estimate.signature)) {
             estimate.signature = signature;
@@ -159,51 +164,51 @@ public final class HarvestEstimateCache extends SavedData {
 
     public static HarvestEstimateCache load(CompoundTag tag, HolderLookup.Provider registries) {
         var data = new HarvestEstimateCache();
-        if (tag.getInt("schema") != SCHEMA) return data;
-        data.savedEnvironment = tag.getString("environment");
-        for (var raw : tag.getList("estimates", Tag.TAG_COMPOUND)) {
+        if (tag.getIntOr("schema", 0) != SCHEMA) return data;
+        data.savedEnvironment = tag.getStringOr("environment", "");
+        for (var raw : tag.getListOrEmpty("estimates")) {
             var saved = (CompoundTag) raw;
-            var seed = AEItemKey.fromTag(registries, saved.getCompound("seed"));
-            var soil = AEItemKey.fromTag(registries, saved.getCompound("soil"));
-            var biome = ResourceLocation.tryParse(saved.getString("biome"));
-            var table = ResourceLocation.tryParse(saved.getString("table"));
-            int samples = saved.getInt("samples");
+            var seed = StackTags.readKey(registries, saved.getCompoundOrEmpty("seed"));
+            var soil = StackTags.readKey(registries, saved.getCompoundOrEmpty("soil"));
+            var biome = Identifier.tryParse(saved.getStringOr("biome", ""));
+            var table = Identifier.tryParse(saved.getStringOr("table", ""));
+            int samples = saved.getIntOr("samples", 0);
             if (seed == null || biome == null || table == null || samples <= 0 || samples > MAX_HISTORY + 63) continue;
             var estimate = new Estimate();
-            estimate.signature = saved.getString("signature");
+            estimate.signature = saved.getStringOr("signature", "");
             estimate.samples = samples;
-            estimate.lastSample = saved.getLong("lastSample");
-            for (var value : saved.getList("totals", Tag.TAG_COMPOUND)) {
+            estimate.lastSample = saved.getLongOr("lastSample", 0L);
+            for (var value : saved.getListOrEmpty("totals")) {
                 var total = (CompoundTag) value;
-                var item = AEItemKey.fromTag(registries, total.getCompound("key"));
-                double count = total.getDouble("count");
+                var item = StackTags.readKey(registries, total.getCompoundOrEmpty("key"));
+                double count = total.getDoubleOr("count", 0.0);
                 if (item != null && Double.isFinite(count) && count >= 0) estimate.totals.put(item, count);
             }
-            data.entries.put(new Key(seed, soil, saved.getString("state"), biome,
+            data.entries.put(new Key(seed, soil, saved.getStringOr("state", ""), biome,
                     ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE, table)), estimate);
             if (data.entries.size() >= MAX_ENTRIES) break;
         }
         return data;
     }
 
-    @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    private CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putInt("schema", SCHEMA);
         tag.putString("environment", savedEnvironment);
         var records = new ListTag();
         entries.forEach((key, estimate) -> {
             var entry = new CompoundTag();
-            entry.put("seed", key.seed.toTag(registries));
-            if (key.soil != null) entry.put("soil", key.soil.toTag(registries));
+            entry.put("seed", StackTags.key(key.seed, registries));
+            if (key.soil != null) entry.put("soil", StackTags.key(key.soil, registries));
             entry.putString("state", key.state);
             entry.putString("biome", key.biome.toString());
-            entry.putString("table", key.table.location().toString());
+            entry.putString("table", key.table.identifier().toString());
             entry.putString("signature", estimate.signature);
             entry.putInt("samples", estimate.samples);
             entry.putLong("lastSample", estimate.lastSample);
             var totals = new ListTag();
             estimate.totals.forEach((item, count) -> {
                 var total = new CompoundTag();
-                total.put("key", item.toTag(registries));
+                total.put("key", StackTags.key(item, registries));
                 total.putDouble("count", count);
                 totals.add(total);
             });

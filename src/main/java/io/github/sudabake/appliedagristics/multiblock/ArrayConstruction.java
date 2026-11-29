@@ -31,7 +31,7 @@ public final class ArrayConstruction {
     private ArrayConstruction() {}
 
     public static void build(NetworkPlanter controller, ServerPlayer player) {
-        var level = player.serverLevel();
+        var level = player.level();
         if (controller.getLevel()!=level || !player.getAbilities().mayBuild || controller.structure.formed()) return;
         boolean creative = player.isCreative();
         var facing = PlanterOrientation.front(controller.getBlockState());
@@ -136,7 +136,7 @@ public final class ArrayConstruction {
                 int needed = entry.getValue()-inventory.countItem(entry.getKey());
                 if (needed>0) {
                     suppliesMissing = true;
-                    say(player,"gui.appliedagristics.build_need_items",needed,entry.getKey().getDescription());
+                    say(player,"gui.appliedagristics.build_need_items",needed,new net.minecraft.world.item.ItemStack(entry.getKey()).getHoverName());
                 }
             }
         }
@@ -221,7 +221,7 @@ public final class ArrayConstruction {
 
     private static void red(ServerPlayer player, List<BlockPos> blocked) {
         say(player,"gui.appliedagristics.build_blocked",blocked.size());
-        PacketDistributor.sendToPlayer(player,new Messages.BuildConflicts(player.level().dimension().location(),blocked));
+        PacketDistributor.sendToPlayer(player,new Messages.BuildConflicts(player.level().dimension().identifier(),blocked));
         player.closeContainer();
     }
 

@@ -1,5 +1,7 @@
 package io.github.sudabake.appliedagristics.testing;
 
+import io.github.sudabake.appliedagristics.registry.StackTags;
+
 import appeng.api.stacks.AEItemKey;
 import io.github.sudabake.appliedagristics.*;
 import io.github.sudabake.appliedagristics.block.*;
@@ -8,20 +10,17 @@ import io.github.sudabake.appliedagristics.menu.MachineMenu;
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@PrefixGameTestTemplate(false)
 public final class Alpha20Tests {
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void seedStorageCapsEachTypeAndPreservesLegacyCounts(GameTestHelper h) {
-        var pos=new BlockPos(1,1,1);h.setBlock(pos,Agristics.SEEDS.get());SeedStorage bank=h.getBlockEntity(pos);
+        var pos=new BlockPos(1,1,1);h.setBlock(pos,Agristics.SEEDS.get());SeedStorage bank = h.getBlockEntity(pos, SeedStorage.class);
         long capacity=Balance.ME_SEEDS_PER_TYPE.get();
         for(int i=0;i<20;i++) {
             var key=AEItemKey.of(new ItemStack(Crops.all().get(i).getSeedsItem()));
@@ -30,19 +29,19 @@ public final class Alpha20Tests {
         }
         var wheat=AEItemKey.of(new ItemStack(Items.WHEAT_SEEDS));
         var save=bank.saveWithFullMetadata(h.getLevel().registryAccess());
-        var stored=save.getList("seeds",10);
+        var stored=save.getListOrEmpty("seeds");
         var legacy=new net.minecraft.nbt.CompoundTag();
-        legacy.put("key",wheat.toTag(h.getLevel().registryAccess()));
+        legacy.put("key",StackTags.key(wheat, h.getLevel().registryAccess()));
         legacy.putLong("count",10_000_000_000L);
         stored.add(legacy);
-        bank.loadWithComponents(save,h.getLevel().registryAccess());
+        bank.loadWithComponents(TestSupport.input(save, h.getLevel().registryAccess()));
         for(int i=0;i<20;i++) h.assertTrue(bank.count(AEItemKey.of(new ItemStack(Crops.all().get(i).getSeedsItem())))==capacity,"Every current count survives saving");
         h.assertTrue(bank.count(wheat)==10_000_000_000L,"Existing large counts survive loading");
         h.assertTrue(bank.extractFree(wheat,1,appeng.api.config.Actionable.MODULATE)==1,"Existing excess remains retrievable");
         h.succeed();
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=180)
+    @AgristicsTest(180)
     public static void planterHasNoDiversityBonus(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         h.runAtTickTime(100,()->{

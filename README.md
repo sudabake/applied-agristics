@@ -1,12 +1,12 @@
 # Applied Agristics 应用农业
 
-Minecraft **1.21.1 / NeoForge / Java 21**，AE2 × Mystical Agriculture 农业附属。
+Minecraft **26.1.2 / NeoForge / Java 25**，AE2 × Mystical Agriculture 农业附属。
 
-当前版本为 **1.4.1**。
+当前版本为 **1.4.1 Beta**。本分支用于 Minecraft 26.1.2。
 
-下载见 [GitHub Releases](https://github.com/sudabake/applied-agristics/releases)、[CurseForge](https://www.curseforge.com/minecraft/mc-mods/applied-agristics) 和 [Modrinth](https://modrinth.com/mod/applied-agristics)。
+下载见 [GitHub Releases](https://github.com/sudabake/applied-agristics/releases)、[CurseForge](https://www.curseforge.com/minecraft/mc-mods/applied-agristics)。
 
-Minecraft 1.20.1 / Forge / Java 17 的构建说明见 [Forge 分支](https://github.com/sudabake/applied-agristics/tree/port/forge-1.20.1)。
+Minecraft 1.21.1 见 [主分支](https://github.com/sudabake/applied-agristics/tree/main)。Minecraft 1.20.1 / Forge / Java 17 的构建说明见 [Forge 分支](https://github.com/sudabake/applied-agristics/tree/port/forge-1.20.1)。
 
 ## 主要内容
 
@@ -21,7 +21,7 @@ Minecraft 1.20.1 / Forge / Java 17 的构建说明见 [Forge 分支](https://git
 - ME 注魔祭坛替换原注魔中心，使用八个真实神秘农业基座，支持 AE 下单、四张独立加速卡和按面自动输出。
 - 多方块成型、拆除和重新成型保留部件朝向。接入模块、普通种子仓／输入口和输出口支持六向旋转，ME 种子仓与作物仓保持水平旋转，成型控制器锁定朝向。
 - 扳手可旋转和 Shift＋右键拆卸。仅 ME 种子仓与作物仓随方块保留库存，其他机器内部物品单独掉落。
-- JEI 提供配方、种植产物和可拖动结构页，GuideME 提供说明。Jade、JDTE 与 Botany Pots 适配均为可选。
+- JEI 提供配方、种植产物和可拖动结构页，GuideME 提供说明。可选 Jade 支持已通过本版依赖组合验证。26.1.2 暂未移植 Botany Pots 回调。JDTE、沉浸工程、MekMM、EAEP、Cell4 和 NeoEcoAE 在本版尚未联调。
 
 阵列使用独立完整面，五面共用机壳、功能正面单独绘制，三种模块六面复用各自贴图。培养舱透明，控制器保留屏幕状态动画。
 
@@ -31,7 +31,7 @@ Minecraft 1.20.1 / Forge / Java 17 的构建说明见 [Forge 分支](https://git
 - 统一种子仓、种植机和 JEI 的作物识别。普通作物的库存目标使用稳定的主产物。
 - 玩家进服复用作物目录，目录分批同步。旧种子仓的数量和物种身份保留。
 
-客户端与服务器需同步更新。详见 [1.4.1 更新日志](docs/RELEASE_NOTES.md)。
+客户端与服务器需同步安装本版。详见 [26.1.2 Beta 更新日志](docs/NEOFORGE_26.1.2_RELEASE_NOTES.md)。
 
 ## 1.4.0 更新
 
@@ -42,17 +42,35 @@ Minecraft 1.20.1 / Forge / Java 17 的构建说明见 [Forge 分支](https://git
 
 ## 构建
 
-三个平台的一键发布与首次令牌配置见 [发布说明](docs/PUBLISHING.md)。
+安装 JDK 25 和 Python 3.10 或更新版本，然后在项目根目录运行：
 
-安装 JDK 21，在项目根目录运行 `gradlew.bat build`（Windows）或 `bash gradlew build`。成品位于 `build/libs/`。运行 `gradlew.bat runGameTestServer` 执行游戏测试。
+```sh
+python tools/fetch_ftb_dependencies.py
+bash gradlew build runGameTestServer
+```
 
-开发依赖为 NeoForge 21.1.248、AE2 19.2.18、Mystical Agriculture 8.0.28、GuideME 21.1.19 和 Cucumber 8.0.16。此前验证过最低核心组合 NeoForge 21.1.241、AE2 19.2.17、Mystical Agriculture 8.0.27、GuideME 21.1.17 和 Cucumber 8.0.16。
+Windows 可用 `gradlew.bat build runGameTestServer`。成品位于 `build/libs/`。如需使用 JEI 和 Jade 启动开发客户端，可运行 `gradlew.bat runClient -PjeiTests -PjadeTests`。
+
+依赖版本来自 FTB Evolution 2 **1.11.0** 的清单。下载工具会核对每个文件的 SHA-256。
+
+| 组件 | 验证版本 |
+| --- | --- |
+| Minecraft | 26.1.2 |
+| NeoForge | 26.1.2.129 |
+| Applied Energistics 2 | 26.1.13-beta |
+| Mystical Agriculture | 9.0.11 |
+| GuideME | 26.1.17-beta |
+| Cucumber | 9.0.8 |
+| JEI / MezzConfig（可选） | 29.54.0.123 / 0.7.1 |
+| Jade（可选） | 26.1.12 |
+
+[FTB Evolution 2 1.11.0 清单](https://api.feed-the-beast.com/v1/modpacks/modpack/135/100634)
 
 ## 项目资料
 
 - [机器与多方块规则](docs/ME_MULTIBLOCK.md)
 - [作物数据与公式](docs/CROP_DATA.md)
-- [当前版本更新日志](docs/RELEASE_NOTES.md)
+- [当前版本更新日志](docs/NEOFORGE_26.1.2_RELEASE_NOTES.md)
 - [1.3.0 历史更新日志](docs/CHANGELOG_NEXT.md)
 
 许可证为 LGPL-3.0-only。第三方声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

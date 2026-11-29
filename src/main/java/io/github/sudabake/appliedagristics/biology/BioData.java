@@ -2,7 +2,7 @@ package io.github.sudabake.appliedagristics.biology;
 
 import io.github.sudabake.appliedagristics.Agristics;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -17,18 +17,18 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 @EventBusSubscriber(modid = Agristics.ID)
 public final class BioData {
     private BioData() {}
-    public static ResourceLocation identity(ItemStack stack) { return stack.get(Agristics.BIO_ID.get()); }
+    public static Identifier identity(ItemStack stack) { return stack.get(Agristics.BIO_ID.get()); }
     public static boolean seed(ItemStack stack) { return stack.is(Agristics.BIO_SEED.get()) && identified(stack); }
-    public static ResourceLocation cropId(ResourceLocation entity) { return ResourceLocation.fromNamespaceAndPath(Agristics.ID, "bio/" + entity.getNamespace() + "/" + entity.getPath()); }
-    public static ResourceLocation entityId(ResourceLocation crop) {
+    public static Identifier cropId(Identifier entity) { return Identifier.fromNamespaceAndPath(Agristics.ID, "bio/" + entity.getNamespace() + "/" + entity.getPath()); }
+    public static Identifier entityId(Identifier crop) {
         if (!crop.getNamespace().equals(Agristics.ID) || !crop.getPath().startsWith("bio/")) return null;
-        var parts = crop.getPath().substring(4).split("/", 2); return parts.length == 2 ? ResourceLocation.tryParse(parts[0] + ":" + parts[1]) : null;
+        var parts = crop.getPath().substring(4).split("/", 2); return parts.length == 2 ? Identifier.tryParse(parts[0] + ":" + parts[1]) : null;
     }
     public static boolean identified(ItemStack stack) {
         var id = identity(stack);
         return id != null && BuiltInRegistries.ENTITY_TYPE.containsKey(id);
     }
-    public static ItemStack withIdentity(net.minecraft.world.level.ItemLike item, ResourceLocation id) {
+    public static ItemStack withIdentity(net.minecraft.world.level.ItemLike item, Identifier id) {
         var stack = new ItemStack(item); stack.set(Agristics.BIO_ID.get(), id); return stack;
     }
     public static InteractionResult sample(Player player, InteractionHand hand, Entity target) {
@@ -38,28 +38,28 @@ public final class BioData {
         if (!(target instanceof Mob) || !target.isAlive() || identity(held) != null || player.isSpectator()) return InteractionResult.PASS;
         return giveSample(player,hand,BuiltInRegistries.ENTITY_TYPE.getKey(target.getType()));
     }
-    private static InteractionResult giveSample(Player player,InteractionHand hand,ResourceLocation id) {
+    private static InteractionResult giveSample(Player player,InteractionHand hand,Identifier id) {
         var held=player.getItemInHand(hand);
-        if (!player.level().isClientSide) {
+        if (!player.level().isClientSide()) {
             var sample = withIdentity(Agristics.SAMPLER.get(),id);
             // Even in creative, split off exactly one blank swab; never label the whole stack.
             held.shrink(1);
             if (held.isEmpty()) player.setItemInHand(hand, sample);
             else if (!player.getInventory().add(sample)) player.drop(sample, false);
         }
-        return InteractionResult.sidedSuccess(player.level().isClientSide);
+        return (player.level().isClientSide() ? InteractionResult.SUCCESS : InteractionResult.SUCCESS_SERVER);
     }
     public static InteractionResult sampleSpawner(Player player,InteractionHand hand,net.minecraft.core.BlockPos pos) {
         var held=player.getItemInHand(hand);var level=player.level();
         if(!held.is(Agristics.SAMPLER.get()) || identity(held)!=null || player.isSpectator()
             || !(level.getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.SpawnerBlockEntity spawner)
             || !level.mayInteract(player,pos)) return InteractionResult.PASS;
-        if(level.isClientSide) return InteractionResult.SUCCESS;
+        if(level.isClientSide()) return InteractionResult.SUCCESS;
         // Read only the configured identity: never tick, spawn, or reroll the cage.
         var data=spawner.saveWithoutMetadata(level.registryAccess());
-        var id=ResourceLocation.tryParse(data.getCompound("SpawnData").getCompound("entity").getString("id"));
+        var id=Identifier.tryParse(data.getCompoundOrEmpty("SpawnData").getCompoundOrEmpty("entity").getStringOr("id", ""));
         if(id==null || !BuiltInRegistries.ENTITY_TYPE.containsKey(id)) {
-            player.displayClientMessage(net.minecraft.network.chat.Component.translatable("gui.appliedagristics.unknown_spawner"),true);
+            player.sendOverlayMessage(net.minecraft.network.chat.Component.translatable("gui.appliedagristics.unknown_spawner"));
             return InteractionResult.FAIL;
         }
         return giveSample(player,hand,id);

@@ -124,7 +124,6 @@
   "status.appliedagristics.too_many_parallel_modules": "At most four parallel modules",
   "key.appliedagristics.structure": "Array structure (in world)",
   "key.appliedagristics.guide": "Array guide (in world)",
-  "key.categories.appliedagristics": "Applied Agristics",
   "jei.appliedagristics.structure": "Agricultural Array",
   "jei.appliedagristics.rotate": "Rotate",
   "jei.appliedagristics.all_layers": "All layers",
@@ -217,5 +216,6 @@
   "tooltip.appliedagristics.me_bio_cultivator.detail.0": "Insert a sampled swab, nutrient reagent and blank biological seed",
   "tooltip.appliedagristics.me_bio_cultivator.detail.1": "Connect to ME, with four acceleration cards and processing patterns",
   "gui.appliedagristics.full_load_power": "Theoretical full load: %s AE/t (before batch limits)",
-  "jei.appliedagristics.possible_product": "Possible output or planting material. Icon counts do not guarantee a yield per cycle"
+  "jei.appliedagristics.possible_product": "Possible output or planting material. Icon counts do not guarantee a yield per cycle",
+  "key.category.appliedagristics.main": "Applied Agristics"
 }

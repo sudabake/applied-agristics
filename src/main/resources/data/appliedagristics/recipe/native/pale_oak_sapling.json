@@ -1,0 +1,16 @@
+{
+  "type": "appliedagristics:planting",
+  "seed": "minecraft:pale_oak_sapling",
+  "outputs": [
+    {
+      "id": "minecraft:pale_oak_log",
+      "count": 1
+    }
+  ],
+  "display": {
+    "Name": "minecraft:pale_oak_sapling"
+  },
+  "ticks": 2400,
+  "reproduces": true,
+  "loot_table": "appliedagristics:planting/pale_oak_sapling"
+}

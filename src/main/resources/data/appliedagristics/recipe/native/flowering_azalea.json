@@ -1,8 +1,6 @@
 {
   "type": "appliedagristics:planting",
-  "seed": {
-    "item": "minecraft:flowering_azalea"
-  },
+  "seed": "minecraft:flowering_azalea",
   "outputs": [
     {
       "id": "minecraft:oak_log",

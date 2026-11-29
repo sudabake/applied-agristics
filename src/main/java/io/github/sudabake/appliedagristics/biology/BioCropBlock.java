@@ -27,11 +27,11 @@ public final class BioCropBlock extends CropBlock implements EntityBlock {
         drops.add(BioData.withIdentity(Agristics.BIO_SEED.get(),crop.identity()));
         if (isMaxAge(state)) {
             drops.add(BioData.withIdentity(Agristics.BIO_ESSENCE.get(),crop.identity()));
-            if (builder.getLevel().random.nextDouble()<io.github.sudabake.appliedagristics.Balance.FALLBACK_SEED_CHANCE.get()) drops.add(BioData.withIdentity(Agristics.BIO_SEED.get(),crop.identity()));
+            if (builder.getLevel().getRandom().nextDouble()<io.github.sudabake.appliedagristics.Balance.FALLBACK_SEED_CHANCE.get()) drops.add(BioData.withIdentity(Agristics.BIO_SEED.get(),crop.identity()));
         }
         return drops;
     }
-    @Override public ItemStack getCloneItemStack(BlockState state,net.minecraft.world.phys.HitResult target,LevelReader level,BlockPos pos,net.minecraft.world.entity.player.Player player) {
+    @Override public ItemStack getCloneItemStack(LevelReader level, BlockPos pos, BlockState state, boolean includeData) {
         return level.getBlockEntity(pos) instanceof BioCropEntity crop && crop.identity()!=null
             ? BioData.withIdentity(Agristics.BIO_SEED.get(),crop.identity()) : ItemStack.EMPTY;
     }

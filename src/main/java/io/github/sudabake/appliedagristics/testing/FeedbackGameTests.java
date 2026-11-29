@@ -6,7 +6,6 @@ import io.github.sudabake.appliedagristics.block.EarlyPlanter;
 import io.github.sudabake.appliedagristics.block.NetworkPlanter;
 import io.github.sudabake.appliedagristics.multiblock.ArrayConstruction;
 import net.minecraft.core.BlockPos;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ClientInformation;
@@ -14,11 +13,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@PrefixGameTestTemplate(false)
 public final class FeedbackGameTests {
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void legacyConfigMigratesWithoutLosingValues(GameTestHelper helper) {
         var config=com.electronwill.nightconfig.core.CommentedConfig.inMemory();
         config.set("earlyCycleTicks",340);
@@ -27,19 +24,19 @@ public final class FeedbackGameTests {
         config.set("agriculturalArray.networkCycleTicks",600);
         config.set("cacheNetworkLoot",false);
         Balance.SPEC.correct(config);
-        helper.assertTrue(config.getInt("basicPlanter.earlyCycleTicks")==340
-                && config.getInt("agriculturalArray.networkCycleTicks")==600
+        helper.assertTrue(config.getIntOrElse("basicPlanter.earlyCycleTicks", 0)==340
+                && config.getIntOrElse("agriculturalArray.networkCycleTicks", 0)==600
                 && Boolean.FALSE.equals(config.get("performance.cacheNetworkLoot"))
                 && Long.valueOf(256L).equals(config.get("storage.meSeedsPerType"))
                 && Long.valueOf(-1L).equals(config.get("storage.cropVaultCapacity"))
                 && !config.contains("earlyCycleTicks"),"Categorized settings preserve legacy edits and prefer explicit grouped overrides");
         helper.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void buildMinimumWithMaterials(GameTestHelper helper) {
         var pos=new BlockPos(2,2,2);
         helper.setBlock(pos,Agristics.NETWORK.get());
-        NetworkPlanter controller=helper.getBlockEntity(pos);
+        NetworkPlanter controller = helper.getBlockEntity(pos, NetworkPlanter.class);
         var player=player(helper,false);
         player.setPos(controller.getBlockPos().getCenter().add(0,0,-2));
         var bag=player.getInventory();
@@ -57,11 +54,11 @@ public final class FeedbackGameTests {
         helper.succeed();
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void creativeBuildHasAllUpgrades(GameTestHelper helper) {
         var pos=new BlockPos(2,2,2);
         helper.setBlock(pos,Agristics.NETWORK.get());
-        NetworkPlanter controller=helper.getBlockEntity(pos);
+        NetworkPlanter controller = helper.getBlockEntity(pos, NetworkPlanter.class);
         var player=player(helper,true);
         player.setPos(controller.getBlockPos().getCenter().add(0,0,-2));
         ArrayConstruction.build(controller,player);
@@ -81,19 +78,19 @@ public final class FeedbackGameTests {
         };
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void basicPlanterShowsCompletionWhenHarvestAppears(GameTestHelper helper) {
         var pos=new BlockPos(2,2,2);
         helper.setBlock(pos,Agristics.EARLY.get());
-        EarlyPlanter planter=helper.getBlockEntity(pos);
+        EarlyPlanter planter = helper.getBlockEntity(pos, EarlyPlanter.class);
         planter.items.setStackInSlot(0,new ItemStack(Items.WHEAT_SEEDS));
         planter.items.setStackInSlot(1,new ItemStack(Blocks.FARMLAND));
         long earlySteps=(Balance.EARLY_TICKS.get()+19)/20;
         for (long i=1;i<earlySteps;i++) planter.step();
-        helper.assertTrue(planter.snapshot(0,"").getInt("progress")<1000 && planter.items.getStackInSlot(2).isEmpty(),
+        helper.assertTrue(planter.snapshot(0,"").getIntOr("progress", 0)<1000 && planter.items.getStackInSlot(2).isEmpty(),
                 "The final pre-harvest state has no harvest");
         planter.step();
-        helper.assertTrue(planter.harvestFlash() && planter.snapshot(0,"").getInt("progress")==1000
+        helper.assertTrue(planter.harvestFlash() && planter.snapshot(0,"").getIntOr("progress", 0)==1000
                 && !planter.items.getStackInSlot(2).isEmpty(),"The completed visual accompanies committed output");
         helper.succeed();
     }

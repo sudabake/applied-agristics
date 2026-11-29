@@ -7,21 +7,11 @@
     "IGI"
   ],
   "key": {
-    "I": {
-      "item": "minecraft:iron_ingot"
-    },
-    "F": {
-      "item": "ae2:formation_core"
-    },
-    "P": {
-      "item": "ae2:calculation_processor"
-    },
-    "C": {
-      "item": "appliedagristics:early_planter"
-    },
-    "G": {
-      "item": "mysticalagriculture:tertium_essence"
-    }
+    "I": "minecraft:iron_ingot",
+    "F": "ae2:formation_core",
+    "P": "ae2:calculation_processor",
+    "C": "appliedagristics:early_planter",
+    "G": "mysticalagriculture:tertium_essence"
   },
   "result": {
     "id": "appliedagristics:network_planter",

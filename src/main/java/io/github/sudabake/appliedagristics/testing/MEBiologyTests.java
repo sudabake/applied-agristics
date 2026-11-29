@@ -1,5 +1,7 @@
 package io.github.sudabake.appliedagristics.testing;
 
+import io.github.sudabake.appliedagristics.registry.StackTags;
+
 import appeng.api.config.Actionable;
 import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.stacks.*;
@@ -10,38 +12,36 @@ import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.*;
 import net.minecraft.world.level.block.Blocks;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@PrefixGameTestTemplate(false)
 public final class MEBiologyTests {
-  @GameTest(template = "empty", templateNamespace = Agristics.ID)
+  @AgristicsTest
   public static void retiredContentIsUnregistered(GameTestHelper h) {
     for (var name : List.of("seed_storage_tier1", "seed_storage_tier2", "cell_cultivator",
         "biological_altar", "culture_capsule", "mature_culture", "bio_extract", "condensed_bio_essence")) {
-      var id = ResourceLocation.fromNamespaceAndPath(Agristics.ID, name);
+      var id = Identifier.fromNamespaceAndPath(Agristics.ID, name);
       h.assertTrue(!net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(id)
           && !net.minecraft.core.registries.BuiltInRegistries.BLOCK.containsKey(id),
           "Retired content has no registry entry: " + name);
     }
     h.assertTrue(!net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.containsKey(
-            ResourceLocation.fromNamespaceAndPath(Agristics.ID, "thrown_culture"))
+            Identifier.fromNamespaceAndPath(Agristics.ID, "thrown_culture"))
         && !net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.containsKey(
-            ResourceLocation.fromNamespaceAndPath(Agristics.ID, "nourishment"))
+            Identifier.fromNamespaceAndPath(Agristics.ID, "nourishment"))
         && !net.minecraft.core.registries.BuiltInRegistries.RECIPE_SERIALIZER.containsKey(
-            ResourceLocation.fromNamespaceAndPath(Agristics.ID, "bio_seed")),
+            Identifier.fromNamespaceAndPath(Agristics.ID, "bio_seed")),
         "Retired projectile, effect and recipe serializer are unregistered");
-    h.assertTrue(h.getLevel().getRecipeManager().getRecipes().stream()
-        .noneMatch(recipe -> recipe.id().getNamespace().equals(Agristics.ID)
-            && recipe.id().getPath().startsWith("legacy_")), "No migration recipes remain");
+    h.assertTrue(h.getLevel().getServer().getRecipeManager().getRecipes().stream()
+        .noneMatch(recipe -> recipe.id().identifier().getNamespace().equals(Agristics.ID)
+            && recipe.id().identifier().getPath().startsWith("legacy_")), "No migration recipes remain");
     h.succeed();
   }
 
-  private static final ResourceLocation COW = ResourceLocation.parse("minecraft:cow"),
-      PIG = ResourceLocation.parse("minecraft:pig");
+  private static final Identifier COW = Identifier.parse("minecraft:cow"),
+      PIG = Identifier.parse("minecraft:pig");
 
   private static MEBioCultivator install(GameTestHelper h, PlanterFixture fixture) {
     var pos = fixture.power().above();
@@ -49,19 +49,19 @@ public final class MEBiologyTests {
     return (MEBioCultivator) h.getLevel().getBlockEntity(pos);
   }
 
-  private static List<ItemStack> inputs(ResourceLocation id) {
+  private static List<ItemStack> inputs(Identifier id) {
     return List.of(
         BioData.withIdentity(Agristics.SAMPLER.get(), id),
         new ItemStack(Agristics.NUTRIENT.get()),
         new ItemStack(Agristics.EMPTY_BIO_SEED.get()));
   }
 
-  private static void fill(MEBioCultivator machine, ResourceLocation id) {
+  private static void fill(MEBioCultivator machine, Identifier id) {
     var inputs = inputs(id);
     for (int i = 0; i < 3; i++) machine.items.setStackInSlot(i, inputs.get(i));
   }
 
-  @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+  @AgristicsTest(240)
   public static void processingBlocksPersistsAndConsumesOnce(GameTestHelper h) {
     var fixture = PlanterFixture.install(h.getLevel(), h.absolutePos(new BlockPos(2, 1, 1)), true);
     var machine = install(h, fixture);
@@ -72,15 +72,15 @@ public final class MEBiologyTests {
           machine.items.setStackInSlot(3, new ItemStack(Items.WHEAT, 64));
           machine.step();
           h.assertTrue(
-              machine.snapshot(0, "").getInt("progress") == 0
+              machine.snapshot(0, "").getIntOr("progress", 0) == 0
                   && machine.items.getStackInSlot(0).getCount() == 1,
               "Full output prevents paid work and consumes no input");
           machine.items.setStackInSlot(3, ItemStack.EMPTY);
           for (int i = 0; i < 37; i++) machine.step();
           var saved = machine.saveWithFullMetadata(h.getLevel().registryAccess());
-          machine.loadWithComponents(saved, h.getLevel().registryAccess());
+          machine.loadWithComponents(TestSupport.input(saved, h.getLevel().registryAccess()));
           h.assertTrue(
-              machine.snapshot(0, "").getInt("progress") == 37, "Paid progress survives a reload");
+              machine.snapshot(0, "").getIntOr("progress", 0) == 37, "Paid progress survives a reload");
           for (int i = 37; i < Balance.ME_BIO_TICKS.get(); i++) machine.step();
           h.assertTrue(
               machine.items.getStackInSlot(3).getCount() == 1
@@ -95,7 +95,7 @@ public final class MEBiologyTests {
               machine
                       .getLevel()
                       .getCapability(
-                          net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK,
+                          net.neoforged.neoforge.capabilities.Capabilities.Fluid.BLOCK,
                           machine.getBlockPos(),
                           Direction.UP)
                   == null,
@@ -114,13 +114,13 @@ public final class MEBiologyTests {
           machine.step();
           h.assertTrue(
               PIG.equals(BioData.identity(machine.items.getStackInSlot(3)))
-                  && machine.snapshot(0, "").getDouble("power") == 64,
+                  && machine.snapshot(0, "").getDoubleOr("power", 0.0) == 64,
               "Four cards give sixteen times speed and 64 AE/t active demand");
           h.succeed();
         });
   }
 
-  @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+  @AgristicsTest(240)
   public static void encodedPatternFeedsNetworkSeedBankAndStartsNewSpecies(GameTestHelper h) {
     var f = PlanterFixture.install(h.getLevel(), h.absolutePos(new BlockPos(2, 1, 1)), true);
     var machine = install(h, f);
@@ -175,17 +175,17 @@ public final class MEBiologyTests {
           f.controller().step();
           h.assertTrue(!task.enabled, "A manually paused existing species remains paused");
           var save = f.controller().saveWithFullMetadata(h.getLevel().registryAccess());
-          f.controller().loadWithComponents(save, h.getLevel().registryAccess());
+          f.controller().loadWithComponents(TestSupport.input(save, h.getLevel().registryAccess()));
           f.controller().step();
           h.assertTrue(
               !f.controller().tasks.get(id).enabled
-                  && f.controller().snapshot(0, "").getBoolean("autoEnableNewSeeds"),
+                  && f.controller().snapshot(0, "").getBooleanOr("autoEnableNewSeeds", false),
               "Preference and manual pause persist through restart");
           h.succeed();
         });
   }
 
-  @GameTest(template = "empty", templateNamespace = Agristics.ID)
+  @AgristicsTest
   public static void nutrientReturnsBucket(GameTestHelper h) {
     var input =
         CraftingInput.of(
@@ -198,12 +198,12 @@ public final class MEBiologyTests {
                     com.blakebr0.mysticalagriculture.init.ModItems.INFERIUM_ESSENCE.get())));
     var recipe =
         h.getLevel()
-            .getRecipeManager()
+            .getServer().getRecipeManager()
             .getRecipeFor(RecipeType.CRAFTING, input, h.getLevel())
             .orElseThrow()
             .value();
     h.assertTrue(
-        recipe.assemble(input, h.getLevel().registryAccess()).is(Agristics.NUTRIENT.get()),
+        recipe.assemble(input).is(Agristics.NUTRIENT.get()),
         "Water bucket, bone meal and Inferium produce nutrient reagent");
     var rest = recipe.getRemainingItems(input);
     h.assertTrue(
@@ -212,7 +212,7 @@ public final class MEBiologyTests {
     h.succeed();
   }
 
-  @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+  @AgristicsTest(240)
   public static void autoCollectionMovesNetworkSeedsWithoutReclaimingOwnInventory(
       GameTestHelper h) {
     var f = PlanterFixture.install(h.getLevel(), h.absolutePos(new BlockPos(2, 1, 1)), true);
@@ -242,15 +242,15 @@ public final class MEBiologyTests {
               f.seeds().count(key) == 18 && cell.getAvailableStacks().get(key) == 0,
               "Auto collection excludes its own contents and conserves amounts");
           var saved = f.seeds().saveWithFullMetadata(h.getLevel().registryAccess());
-          f.seeds().loadWithComponents(saved, h.getLevel().registryAccess());
+          f.seeds().loadWithComponents(TestSupport.input(saved, h.getLevel().registryAccess()));
           h.assertTrue(
-              f.seeds().snapshot(0, "").getBoolean("autoCollect"),
+              f.seeds().snapshot(0, "").getBooleanOr("autoCollect", false),
               "Auto collection preference survives saves");
           h.succeed();
         });
   }
 
-  @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+  @AgristicsTest(240)
   public static void collectionFiltersAndCapacitySafeEjection(GameTestHelper h) {
     var f = PlanterFixture.install(h.getLevel(), h.absolutePos(new BlockPos(2, 1, 1)), true);
     h.runAtTickTime(
@@ -273,11 +273,11 @@ public final class MEBiologyTests {
               bank.add(bio, 4) == 4 && bank.add(vanilla, 1) == 0,
               "Biological filter accepts component-bearing biological seeds");
           var save = bank.saveWithFullMetadata(h.getLevel().registryAccess());
-          bank.loadWithComponents(save, h.getLevel().registryAccess());
+          bank.loadWithComponents(TestSupport.input(save, h.getLevel().registryAccess()));
           h.assertTrue(
               bank.count(vanilla) == 3
                   && bank.count(mystical) == 2
-                  && bank.snapshot(0, "").getInt("collectFilter") == 3,
+                  && bank.snapshot(0, "").getIntOr("collectFilter", 0) == 3,
               "Changing filters preserves existing stock and saves the selected category");
           bank.setCollectFilter(0);
           var id = Cultivations.id(vanilla.toStack(1), h.getLevel());
@@ -288,7 +288,7 @@ public final class MEBiologyTests {
           h.assertTrue(
               bank.count(vanilla) == 3
                   && bank.count(bio) == 4
-                  && !bank.snapshot(0, "").getBoolean("autoCollect")
+                  && !bank.snapshot(0, "").getBooleanOr("autoCollect", false)
                   && !f.controller().tasks.get(id).enabled
                   && bank.used(vanilla) == 0,
               "Full network retains every seed, disables automatic collection and pauses/releases"
@@ -311,16 +311,16 @@ public final class MEBiologyTests {
         });
   }
 
-  @GameTest(template = "empty", templateNamespace = Agristics.ID)
+  @AgristicsTest
   public static void plantingPreviewListsWheatTypesAndNormalizesIcons(GameTestHelper h) {
     var rows = io.github.sudabake.appliedagristics.logic.PlantingCatalog.serialize(h.getLevel());
     boolean wheat = false;
     for (var raw : rows) {
       var row = (CompoundTag) raw;
-      var seed = ItemStack.parseOptional(h.getLevel().registryAccess(), row.getCompound("seed"));
+      var seed = StackTags.read(h.getLevel().registryAccess(), row.getCompoundOrEmpty("seed"));
       var outputs = new ArrayList<ItemStack>();
-      for (var output : row.getList("outputs", Tag.TAG_COMPOUND))
-        outputs.add(ItemStack.parseOptional(h.getLevel().registryAccess(), (CompoundTag) output));
+      for (var output : row.getListOrEmpty("outputs"))
+        outputs.add(StackTags.read(h.getLevel().registryAccess(), (CompoundTag) output));
       h.assertTrue(
           outputs.stream().allMatch(stack -> stack.getCount() == 1),
           "Informational output icons do not advertise batch amounts");

@@ -1,5 +1,7 @@
 package io.github.sudabake.appliedagristics.testing;
 
+import io.github.sudabake.appliedagristics.registry.StackTags;
+
 import appeng.api.config.Actionable;
 import appeng.api.stacks.*;
 import appeng.api.crafting.PatternDetailsHelper;
@@ -13,36 +15,34 @@ import net.minecraft.gametest.framework.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.phys.*;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.util.*;
 
-@PrefixGameTestTemplate(false)
 public final class RevisionGameTests {
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void survivalRecipesLoadAndCraftAllEquipment(GameTestHelper h) {
         var level=h.getLevel(); var registries=level.registryAccess();
-        var recipes=level.getRecipeManager().getAllRecipesFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING);
+        var recipes=level.getServer().getRecipeManager().recipeMap().byType(net.minecraft.world.item.crafting.RecipeType.CRAFTING);
         var derived=Set.of(Agristics.BIO_SEED.get(),Agristics.BIO_ESSENCE.get());
         int checked=0;
         for(var entry:Agristics.ITEMS.getEntries()) {
             var item=entry.get(); if(derived.contains(item)) continue;
             var id=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item);
-            var holder=recipes.stream().filter(r->r.id().equals(id)).findFirst().orElseThrow(()->new IllegalStateException("Missing survival recipe: "+id));
-            var recipe=holder.value(); var ingredients=recipe.getIngredients();
+            var holder=recipes.stream().filter(r->r.id().identifier().equals(id)).findFirst().orElseThrow(()->new IllegalStateException("Missing survival recipe: "+id));
+            var recipe=holder.value(); var ingredients=TestSupport.ingredients(recipe);
             var stacks=new ArrayList<ItemStack>();
             for(var ingredient:ingredients) {
-                h.assertTrue(ingredient.isEmpty() || ingredient.getItems().length>0,"Ingredient or tag resolves for "+id);
-                stacks.add(ingredient.isEmpty()?ItemStack.EMPTY:ingredient.getItems()[0].copyWithCount(1));
+                h.assertTrue(ingredient.isEmpty() || ingredient.orElseThrow().items().findAny().isPresent(),"Ingredient or tag resolves for "+id);
+                stacks.add(ingredient.flatMap(value -> value.items().findFirst()).map(ItemStack::new).orElse(ItemStack.EMPTY));
             }
             int width=3,height=3;
             if(recipe instanceof net.minecraft.world.item.crafting.ShapedRecipe shaped) { width=shaped.getWidth();height=shaped.getHeight(); }
             else while(stacks.size()<9) stacks.add(ItemStack.EMPTY);
             var input=net.minecraft.world.item.crafting.CraftingInput.of(width,height,stacks);
             h.assertTrue(recipe.matches(input,level),"Real recipe accepts its ingredients: "+id);
-            var actual=level.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING,input,level).orElseThrow();
-            h.assertTrue(actual.id().equals(id),"Workbench selects the intended recipe without a collision: "+id);
+            var actual=level.getServer().getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING,input,level).orElseThrow();
+            h.assertTrue(actual.id().identifier().equals(id),"Workbench selects the intended recipe without a collision: "+id);
             int expected=item==Agristics.PLANTER_FRAME.get().asItem()?4:1;
-            var result=actual.value().assemble(input,registries);
+            var result=actual.value().assemble(input);
             h.assertTrue(result.is(item)&&result.getCount()==expected,"Survival result and batch count: "+id);
             checked++;
         }
@@ -50,14 +50,14 @@ public final class RevisionGameTests {
         org.slf4j.LoggerFactory.getLogger("AppliedAgristicsTests").info("SURVIVAL_RECIPES_PASSED equipment=17 actualWorkbench=true ingredientTags=true batchCounts=true");
         h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void revalidationKeepsNetworkAndSeedClaims(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         var seed=AEItemKey.of(new ItemStack(Items.WHEAT_SEEDS)); f.seeds().add(seed,1);
         h.runAtTickTime(100,()->{
             var controller=f.controller(); var crop=Cultivations.seed(seed.toStack(1),h.getLevel(),controller.getBlockPos());
             controller.configure(crop.getId(),true,-1); controller.step();
-            controller.updateWorkVisual(); h.assertTrue(controller.workingVisual() && controller.getUpdateTag(h.getLevel().registryAccess()).getBoolean("working"),"Production synchronizes a working visual");
+            controller.updateWorkVisual(); h.assertTrue(controller.workingVisual() && controller.getUpdateTag(h.getLevel().registryAccess()).getBooleanOr("working", false),"Production synchronizes a working visual");
             var node=f.access().getMainNode().getNode(); var task=controller.tasks.get(crop.getId()); double progress=task.progress;
             h.assertTrue(node!=null && node.isActive() && task.occupied==1,"Fixture has an active network and working seed");
             var outside=controller.getBlockPos().north();
@@ -82,9 +82,9 @@ public final class RevisionGameTests {
         });
         h.runAtTickTime(180,()->{ h.assertTrue(f.access().getMainNode().isActive(),"Repaired structure reconnects to AE"); h.succeed(); });
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void ordinaryShellStacksAndDropsInventoryOnce(GameTestHelper h) {
-        var pos=new BlockPos(2,1,2); h.setBlock(pos,Agristics.EARLY.get()); EarlyPlanter machine=h.getBlockEntity(pos);
+        var pos=new BlockPos(2,1,2); h.setBlock(pos,Agristics.EARLY.get()); EarlyPlanter machine = h.getBlockEntity(pos, EarlyPlanter.class);
         machine.items.setStackInSlot(0,new ItemStack(Items.WHEAT_SEEDS)); machine.items.setStackInSlot(1,new ItemStack(Blocks.FARMLAND)); machine.items.setStackInSlot(2,new ItemStack(Items.WHEAT,7));
         var shell=Block.getDrops(machine.getBlockState(),h.getLevel(),machine.getBlockPos(),machine).getFirst();
         h.assertTrue(!shell.has(DataComponents.BLOCK_ENTITY_DATA) && ItemStack.isSameItemSameComponents(shell,new ItemStack(Agristics.EARLY.get())),"Ordinary machine shell is data-free and stacks with a new shell");
@@ -95,21 +95,21 @@ public final class RevisionGameTests {
         h.assertTrue(wheat==7 && seeds==1 && soil==1 && shells==1,"Normal breaking drops actual inventory exactly once plus one bare shell");
         h.assertTrue(!Agristics.NETWORK.get().preservesContents() && !Agristics.INPUT_PORT.get().preservesContents() && !Agristics.OUTPUT_PORT.get().preservesContents() && Agristics.SEEDS.get().preservesContents() && Agristics.ESSENCE_VAULT.get().preservesContents(),"Only the two agreed bulk storages retain data"); h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void soilPacketAndOpenTrayCollision(GameTestHelper h) {
-        var pos=new BlockPos(1,1,1); h.setBlock(pos,Agristics.EARLY.get()); EarlyPlanter machine=h.getBlockEntity(pos);
+        var pos=new BlockPos(1,1,1); h.setBlock(pos,Agristics.EARLY.get()); EarlyPlanter machine = h.getBlockEntity(pos, EarlyPlanter.class);
         h.assertTrue(machine.getUpdateTag(h.getLevel().registryAccess()).isEmpty(),"Empty planter has no fixed soil display");
         h.assertTrue(machine.items.insertItem(1,new ItemStack(Blocks.DIRT),false).isEmpty(),"Soil slot accepts actual dirt for display");
         var tag=machine.getUpdateTag(h.getLevel().registryAccess());
-        h.assertTrue(ItemStack.parseOptional(h.getLevel().registryAccess(),tag.getCompound("displaySoil")).is(Items.DIRT),"Display packet reflects the actual inserted soil");
+        h.assertTrue(StackTags.read(h.getLevel().registryAccess(),tag.getCompoundOrEmpty("displaySoil")).is(Items.DIRT),"Display packet reflects the actual inserted soil");
         var shape=machine.getBlockState().getCollisionShape(h.getLevel(),machine.getBlockPos());
         h.assertTrue(shape.max(Direction.Axis.Y)==10.0/16 && shape.toAabbs().stream().noneMatch(box->box.contains(.5,.5,.5))
             && shape.toAabbs().stream().anyMatch(box->box.contains(.02,.5,.5)),"Planter collision follows the new low rim while the central tray remains open");
         machine.items.setStackInSlot(1,ItemStack.EMPTY); h.assertTrue(machine.getUpdateTag(h.getLevel().registryAccess()).isEmpty(),"Removing soil clears the tray display"); h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void creativeBreakKeepsPortableStorage(GameTestHelper h) {
-        var pos=new BlockPos(2,1,2); h.setBlock(pos,Agristics.ESSENCE_VAULT.get()); EssenceVault vault=h.getBlockEntity(pos);
+        var pos=new BlockPos(2,1,2); h.setBlock(pos,Agristics.ESSENCE_VAULT.get()); EssenceVault vault = h.getBlockEntity(pos, EssenceVault.class);
         var crop=Crops.all().getFirst(); vault.storeProduced(AEItemKey.of(new ItemStack(crop.getEssenceItem())),10_000_000_000L,false);
         var block=Agristics.ESSENCE_VAULT.get(); var state=vault.getBlockState();
         block.playerWillDestroy(h.getLevel(),vault.getBlockPos(),state,h.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE));
@@ -117,9 +117,9 @@ public final class RevisionGameTests {
         var drops=h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(vault.getBlockPos()).inflate(1));
         h.assertTrue(drops.size()==1 && drops.getFirst().getItem().is(block.asItem()),"Creative break emits exactly one portable storage");
         var saved=drops.getFirst().getItem().get(DataComponents.BLOCK_ENTITY_DATA);
-        h.assertTrue(saved!=null && saved.copyTag().getList("essences",10).getCompound(0).getLong("count")==10_000_000_000L,"Creative break preserves the full essence count"); h.succeed();
+        h.assertTrue(saved!=null && saved.copyTagWithoutId().getListOrEmpty("essences").getCompoundOrEmpty(0).getLongOr("count", 0L)==10_000_000_000L,"Creative break preserves the full essence count"); h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void bulkStoragesReplaceBothFinitePorts(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         h.getLevel().setBlockAndUpdate(f.input().getBlockPos(),Agristics.PLANTER_FRAME.get().defaultBlockState());
@@ -135,16 +135,16 @@ public final class RevisionGameTests {
             h.assertTrue(machine.tasks.get(ordinary.getId()).progress>0,"Crop storage supports ordinary produce without a redundant output port"); h.succeed();
         });
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void aePatternFillsEightRealPedestalsAndReturnsResult(GameTestHelper h) {
         var pos=new BlockPos(4,1,4); h.setBlock(pos,Agristics.ME_INFUSION.get()); h.setBlock(pos.west(),AEBlocks.CREATIVE_ENERGY_CELL.block()); h.setBlock(pos.west(2),AEBlocks.DRIVE.block());
-        appeng.blockentity.storage.DriveBlockEntity drive=h.getBlockEntity(pos.west(2)); drive.getInternalInventory().setItemDirect(0,AEItems.ITEM_CELL_1K.stack()); MEInfusionAltar altar=h.getBlockEntity(pos);
+        appeng.blockentity.storage.DriveBlockEntity drive = h.getBlockEntity(pos.west(2), appeng.blockentity.storage.DriveBlockEntity.class); drive.getInternalInventory().setItemDirect(0,AEItems.ITEM_CELL_1K.stack()); MEInfusionAltar altar = h.getBlockEntity(pos, MEInfusionAltar.class);
         for (var p:altar.pedestalPositions()) h.getLevel().setBlockAndUpdate(p,com.blakebr0.mysticalagriculture.init.ModBlocks.INFUSION_PEDESTAL.get().defaultBlockState());
         h.runAtTickTime(100,()->{
-            var recipe=h.getLevel().getRecipeManager().getAllRecipesFor(com.blakebr0.mysticalagriculture.init.ModRecipeTypes.INFUSION.get()).stream().map(r->r.value()).filter(r->r.getIngredients().size()==8 && !r.getAltarIngredient().isEmpty()).findFirst().orElseThrow();
-            var ingredients=new LinkedHashMap<AEItemKey,Long>(); ingredients.merge(AEItemKey.of(recipe.getAltarIngredient().getItems()[0]),1L,Long::sum);
-            for (var ingredient:recipe.getIngredients()) if (!ingredient.isEmpty()) ingredients.merge(AEItemKey.of(ingredient.getItems()[0]),1L,Long::sum);
-            var output=recipe.getResultItem(h.getLevel().registryAccess());
+            var recipe=h.getLevel().getServer().getRecipeManager().recipeMap().byType(com.blakebr0.mysticalagriculture.init.ModRecipeTypes.INFUSION.get()).stream().map(r->r.value()).filter(r->r.getPedestalIngredients().size()==8 && !r.getAltarIngredient().isEmpty()).findFirst().orElseThrow();
+            var ingredients=new LinkedHashMap<AEItemKey,Long>(); ingredients.merge(AEItemKey.of(recipe.getAltarIngredient().items().findFirst().map(ItemStack::new).orElseThrow()),1L,Long::sum);
+            for (var ingredient:recipe.getPedestalIngredients()) if (!ingredient.isEmpty()) ingredients.merge(AEItemKey.of(ingredient.items().findFirst().map(ItemStack::new).orElseThrow()),1L,Long::sum);
+            var output=TestSupport.infusionResult(recipe);
             var encoded=PatternDetailsHelper.encodeProcessingPattern(ingredients.entrySet().stream().map(e->new GenericStack(e.getKey(),e.getValue())).toList(),List.of(new GenericStack(AEItemKey.of(output),output.getCount())));
             var pattern=PatternDetailsHelper.decodePattern(encoded,h.getLevel()); var counters=new KeyCounter[pattern.getInputs().length];
             for (int i=0;i<counters.length;i++) { counters[i]=new KeyCounter(); var input=pattern.getInputs()[i]; var stack=input.getPossibleInputs()[0]; counters[i].add(stack.what(),stack.amount()*input.getMultiplier()); }

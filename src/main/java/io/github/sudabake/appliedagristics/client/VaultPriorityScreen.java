@@ -3,7 +3,7 @@ package io.github.sudabake.appliedagristics.client;
 import appeng.client.gui.NumberEntryType;
 import appeng.client.gui.AESubScreen;
 import appeng.client.gui.widgets.TabButton;
-import appeng.client.gui.Icon;
+import appeng.util.Icon;
 import io.github.sudabake.appliedagristics.menu.MachineMenu;
 
 /** AE's own number entry and priority page layout, hosted by the vault menu. */
@@ -15,7 +15,7 @@ public final class VaultPriorityScreen extends AESubScreen<MachineMenu, EssenceV
         priority.setTextFieldStyle(style.getWidget("priorityInput"));
         priority.setMinValue(Integer.MIN_VALUE);
         priority.setMaxValue(Integer.MAX_VALUE);
-        priority.setLongValue(menu.state.getInt("priority"));
+        priority.setLongValue(menu.state.getIntOr("priority", 0));
         priority.setOnChange(()->priority.getIntValue().ifPresent(value->AltarScreen.send(menu,13,value)));
         priority.setOnConfirm(()->{ priority.getIntValue().ifPresent(value->AltarScreen.send(menu,13,value)); returnToParent(); });
     }

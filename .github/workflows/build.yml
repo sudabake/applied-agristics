@@ -5,26 +5,21 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      matrix:
-        dependencies: [latest, minimum]
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - uses: gradle/actions/setup-gradle@4c125117fe7c5aed11272ec4213f602f012f89f2 # v5
-      - name: Test portable resource exports
-        run: python3 -m unittest discover -s tools/tests -v
-      - name: Check isolated resource rebuild
-        run: python3 tools/check_resource_rebuild.py
-      - name: Build and unit tests
-        run: bash gradlew build
-      - name: Latest game tests
-        if: matrix.dependencies == 'latest'
-        run: bash gradlew runGameTestServer
-      - name: Minimum game tests
-        if: matrix.dependencies == 'minimum'
-        run: bash gradlew runGameTestServer -Pneo_version=21.1.241 -Pae2_version=19.2.17 -Pma_version=8.0.27 -Pguideme_version=21.1.17
+      - name: Verify using FTB Evolution 2 1.11.0 dependencies
+        run: |
+          python3 tools/fetch_ftb_dependencies.py
+          python3 -m unittest discover -s tools/tests -v
+          python3 tools/check_resource_rebuild.py
+          bash gradlew build runGameTestServer
+          release_name=$(sed -n 's/^release_name=//p' gradle.properties)
+          python3 tools/resource_audit.py --jar "build/libs/applied-agristics-$release_name.jar"

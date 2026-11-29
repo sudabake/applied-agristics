@@ -10,7 +10,7 @@ import io.github.sudabake.appliedagristics.block.*;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
@@ -18,11 +18,9 @@ import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@PrefixGameTestTemplate(false)
 public final class Alpha18Tests {
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void machinesAcceptPickaxeAndBoundSelectionCost(GameTestHelper h) {
         for(var holder:Agristics.BLOCKS.getEntries()) {
             if (holder.get()==Agristics.BIO_CROP.get()) continue;
@@ -39,26 +37,26 @@ public final class Alpha18Tests {
         }
         h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void spawnerSampleDoesNotModifyCage(GameTestHelper h) {
         var relative=new BlockPos(1,1,1);h.setBlock(relative,Blocks.SPAWNER);var pos=h.absolutePos(relative);
-        SpawnerBlockEntity cage=h.getBlockEntity(relative);
-        cage.getSpawner().setEntityId(EntityType.ZOMBIE,h.getLevel(),h.getLevel().random,pos);
+        SpawnerBlockEntity cage = h.getBlockEntity(relative, SpawnerBlockEntity.class);
+        cage.getSpawner().setEntityId(EntityType.ZOMBIE,h.getLevel(),h.getLevel().getRandom(),pos);
         var before=cage.saveWithoutMetadata(h.getLevel().registryAccess());
         var player=h.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
         player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Agristics.SAMPLER.get(),3));
         h.assertTrue(BioData.sampleSpawner(player,InteractionHand.MAIN_HAND,pos).consumesAction(),"Blank swab samples spawner");
         h.assertTrue(player.getMainHandItem().getCount()==2 && BioData.identity(player.getMainHandItem())==null,"Only one blank swab is used");
         int samples=0;
-        for(var item:player.getInventory().items) if(ResourceLocation.parse("minecraft:zombie").equals(BioData.identity(item))) samples+=item.getCount();
+        for(var item:player.getInventory()) if(Identifier.parse("minecraft:zombie").equals(BioData.identity(item))) samples+=item.getCount();
         h.assertTrue(samples==1,"Exactly one correctly labeled sample");
         h.assertTrue(before.equals(cage.saveWithoutMetadata(h.getLevel().registryAccess())),"Spawner settings and delay must be unchanged");
-        player.setItemInHand(InteractionHand.MAIN_HAND,BioData.withIdentity(Agristics.SAMPLER.get(),ResourceLocation.parse("minecraft:cow")));
+        player.setItemInHand(InteractionHand.MAIN_HAND,BioData.withIdentity(Agristics.SAMPLER.get(),Identifier.parse("minecraft:cow")));
         h.assertTrue(BioData.sampleSpawner(player,InteractionHand.MAIN_HAND,pos)==InteractionResult.PASS,"Labeled samples cannot be overwritten");
         player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.STICK));
         h.assertTrue(BioData.sampleSpawner(player,InteractionHand.MAIN_HAND,pos)==InteractionResult.PASS,"Other items keep ordinary interactions");h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void ordinaryOutputRoutesWithoutLoss(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         h.getLevel().setBlockAndUpdate(f.output().getBlockPos(),Agristics.PLANTER_FRAME.get().defaultBlockState());
@@ -71,7 +69,7 @@ public final class Alpha18Tests {
             h.assertTrue(target.insert(key,11,Actionable.MODULATE,source)==11 && network.getAvailableStacks().get(key)==11,"Crop storage receives ordinary produce and exposes its exact count to AE");
             h.assertTrue(ItemStack.isSameItemSameComponents(f.drive().getInternalInventory().getStackInSlot(0),AEItems.ITEM_CELL_1K.stack()),"ME disk components remain empty while crop storage holds the output");
             h.assertTrue(network.extract(key,11,Actionable.MODULATE,source)==11,"AE can retrieve it exactly once");
-            var save=a.saveWithFullMetadata(h.getLevel().registryAccess());var restored=new NetworkPlanter(a.getBlockPos(),a.getBlockState());restored.setLevel(h.getLevel());restored.loadWithComponents(save,h.getLevel().registryAccess());
+            var save=a.saveWithFullMetadata(h.getLevel().registryAccess());var restored=new NetworkPlanter(a.getBlockPos(),a.getBlockState());restored.setLevel(h.getLevel());restored.loadWithComponents(TestSupport.input(save, h.getLevel().registryAccess()));
             h.assertTrue(!restored.saveWithFullMetadata(h.getLevel().registryAccess()).contains("directNetworkOutput"),"Retired direct-output mode is absent from saved controller data");
             f.drive().getInternalInventory().setItemDirect(0,ItemStack.EMPTY);
             h.assertTrue(target.insert(key,11,Actionable.MODULATE,source)==11,"Crop storage accepts output even with no ME disk");
@@ -80,7 +78,7 @@ public final class Alpha18Tests {
             h.assertTrue(a.tasks.get(crop.getId()).progress>0 && !a.tasks.get(crop.getId()).status.equals("network_output_full"),"No disk or retired IO flag can block local crop storage");h.succeed();
         });
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void cropFilterAndThreeColumnSeedScroll(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         h.runAtTickTime(100,()->{
@@ -89,16 +87,16 @@ public final class Alpha18Tests {
             var crop=Crops.all().getFirst();bank.add(AEItemKey.of(new ItemStack(crop.getSeedsItem())),2);
             var ordinary=Cultivations.seed(new ItemStack(Items.WHEAT_SEEDS),h.getLevel(),a.getBlockPos());
             a.configure(ordinary.getId(),true,-1);a.configure(crop.getId(),true,-1);
-            var rows=a.snapshot(0,"hide_ordinary").getList("rows",10);
-            h.assertTrue(rows.size()==1 && rows.getCompound(0).getString("id").equals(crop.getId().toString()),"Hiding ordinary crops keeps essence crops visible");
+            var rows=a.snapshot(0,"hide_ordinary").getListOrEmpty("rows");
+            h.assertTrue(rows.size()==1 && rows.getCompoundOrEmpty(0).getStringOr("id", "").equals(crop.getId().toString()),"Hiding ordinary crops keeps essence crops visible");
             h.assertTrue(a.tasks.get(crop.getId()).enabled && a.tasks.get(ordinary.getId()).enabled,"Filtering must not disable hidden production");
             for(var id:java.util.List.of("cow","pig","sheep","chicken","zombie","skeleton","creeper","spider","enderman","witch","blaze","ghast","slime","rabbit","fox"))
-                bank.add(AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(),ResourceLocation.parse("minecraft:"+id))),1);
+                bank.add(AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(),Identifier.parse("minecraft:"+id))),1);
             var first=bank.snapshot(0,"");var second=bank.snapshot(1,"");
-            var r0=first.getList("rows",10);var r1=second.getList("rows",10);
-            h.assertTrue(r0.size()==12 && r1.size()==12 && first.getInt("pages")==3,"Three columns by four rows with three scroll positions for seventeen types");
-            h.assertTrue(r0.getCompound(3).getCompound("seed").equals(r1.getCompound(0).getCompound("seed")),"Scrolling advances by exactly one visual row");
-            h.assertTrue(bank.snapshot(10000,"").getList("rows",10).size()==11,"End scroll stays inside the list");h.succeed();
+            var r0=first.getListOrEmpty("rows");var r1=second.getListOrEmpty("rows");
+            h.assertTrue(r0.size()==12 && r1.size()==12 && first.getIntOr("pages", 0)==3,"Three columns by four rows with three scroll positions for seventeen types");
+            h.assertTrue(r0.getCompoundOrEmpty(3).getCompoundOrEmpty("seed").equals(r1.getCompoundOrEmpty(0).getCompoundOrEmpty("seed")),"Scrolling advances by exactly one visual row");
+            h.assertTrue(bank.snapshot(10000,"").getListOrEmpty("rows").size()==11,"End scroll stays inside the list");h.succeed();
         });
     }
 }

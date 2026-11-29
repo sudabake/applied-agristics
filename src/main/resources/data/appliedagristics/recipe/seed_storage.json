@@ -7,21 +7,11 @@
     "SGS"
   ],
   "key": {
-    "S": {
-      "item": "mysticalagriculture:supremium_essence"
-    },
-    "L": {
-      "item": "ae2:logic_processor"
-    },
-    "F": {
-      "item": "appliedagristics:planter_input_port"
-    },
-    "C": {
-      "item": "ae2:cell_component_64k"
-    },
-    "G": {
-      "item": "ae2:quartz_glass"
-    }
+    "S": "mysticalagriculture:supremium_essence",
+    "L": "ae2:logic_processor",
+    "F": "appliedagristics:planter_input_port",
+    "C": "ae2:cell_component_64k",
+    "G": "ae2:quartz_glass"
   },
   "result": {
     "id": "appliedagristics:seed_storage",

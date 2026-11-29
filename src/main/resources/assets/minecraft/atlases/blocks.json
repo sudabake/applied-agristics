@@ -1,0 +1,11 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:filter",
+      "pattern": {
+        "namespace": "appliedagristics",
+        "path": "block/network_planter_screen"
+      }
+    }
+  ]
+}

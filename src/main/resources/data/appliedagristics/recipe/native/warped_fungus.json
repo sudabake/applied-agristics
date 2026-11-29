@@ -1,8 +1,6 @@
 {
   "type": "appliedagristics:planting",
-  "seed": {
-    "item": "minecraft:warped_fungus"
-  },
+  "seed": "minecraft:warped_fungus",
   "outputs": [
     {
       "id": "minecraft:warped_stem",

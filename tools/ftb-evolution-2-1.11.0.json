@@ -1,0 +1,66 @@
+{
+  "pack": "FTB Evolution 2",
+  "pack_version": "1.11.0",
+  "manifest": "https://api.feed-the-beast.com/v1/modpacks/modpack/135/100634",
+  "minecraft": "26.1.2",
+  "neoforge": "26.1.2.129",
+  "java": 25,
+  "files": [
+    {
+      "name": "appliedenergistics2-26.1.13-beta.jar",
+      "sha256": "6474119c645a21f509da518845ab42bff84d496f80a86ce5e551d7a4745b4893",
+      "urls": [
+        "https://files.feed-the-beast.com/blob/37/37c0d7061a989aa46cf14c1199e0f2050cbc8495d28110276a445b744900aabe.jar",
+        "https://edge.forgecdn.net/files/9022/271/appliedenergistics2-26.1.13-beta.jar"
+      ]
+    },
+    {
+      "name": "Cucumber-26.1.2-9.0.8.jar",
+      "sha256": "d357eb1f9aba950745329a17b483e0fa769af8477937e0e061a628ee8fc982da",
+      "urls": [
+        "https://files.feed-the-beast.com/blob/7e/7ee8d4806c7d7261428a3ad1e25466f0d401f144a5ddcf6196acd29498470d14.jar",
+        "https://edge.forgecdn.net/files/9459/215/Cucumber-26.1.2-9.0.8.jar"
+      ]
+    },
+    {
+      "name": "guideme-26.1.17-beta.jar",
+      "sha256": "613a11017cb843e424d5021161d21adff955de26dde508c126933c7a5d53ced0",
+      "urls": [
+        "https://files.feed-the-beast.com/blob/84/8420ec5d42c360f615da7c6744e7d51d0faf4df9ce33d9b45512abd162034a86.jar",
+        "https://edge.forgecdn.net/files/9366/331/guideme-26.1.17-beta.jar"
+      ]
+    },
+    {
+      "name": "Jade-mc26.1-NeoForge-26.1.12.jar",
+      "sha256": "3cd0629abfbacfb90a32d10f8c613549cf2580926a0e267dc9ad6fadd301b502",
+      "urls": [
+        "https://files.feed-the-beast.com/blob/aa/aacbc658afab881917c4fed94303cdd0b692f03649e720495b2f745ed555149a.jar",
+        "https://edge.forgecdn.net/files/9156/414/Jade-mc26.1-NeoForge-26.1.12.jar"
+      ]
+    },
+    {
+      "name": "jei-26.1.2-neoforge-29.54.0.123.jar",
+      "sha256": "dd62c0bfa92d50c74e437ae959d9f83ae146f0c160614887db454d90ac7a59f9",
+      "urls": [
+        "https://files.feed-the-beast.com/blob/10/1054e77f33d687c4d2a94b5f9440906bd824009ddc016580ab9c590a4a44df8f.jar",
+        "https://edge.forgecdn.net/files/9751/901/jei-26.1.2-neoforge-29.54.0.123.jar"
+      ]
+    },
+    {
+      "name": "mezz_config-26.1.2-neoforge-0.7.1-standalone.jar",
+      "sha256": "61212d18e6be6599ece23429b32424c5d4110ab88ee560a87cdb2a2d4e871ccc",
+      "urls": [
+        "https://files.feed-the-beast.com/blob/0c/0ca146dcedb06ae6b231c2b7b4af2a131f67ed89fae450db8388fbf83c3417d2.jar",
+        "https://edge.forgecdn.net/files/9527/941/mezz_config-26.1.2-neoforge-0.7.1-standalone.jar"
+      ]
+    },
+    {
+      "name": "MysticalAgriculture-26.1.2-9.0.11.jar",
+      "sha256": "f611751c26ace5903a94354e1597403c0c0821f37d674e28c9101b9ff9800498",
+      "urls": [
+        "https://files.feed-the-beast.com/blob/6f/6f1348815d878e3877cdad8f1f0bec4eb1e78747a1066f6857b4c869083291e6.jar",
+        "https://edge.forgecdn.net/files/9291/672/MysticalAgriculture-26.1.2-9.0.11.jar"
+      ]
+    }
+  ]
+}

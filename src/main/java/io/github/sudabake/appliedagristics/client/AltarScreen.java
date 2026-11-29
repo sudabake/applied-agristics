@@ -1,4 +1,5 @@
 package io.github.sudabake.appliedagristics.client;
+import appeng.util.Icon;
 
 import appeng.client.gui.*;
 import appeng.client.gui.style.*;
@@ -6,11 +7,11 @@ import appeng.client.gui.widgets.*;
 import appeng.menu.SlotSemantics;
 import io.github.sudabake.appliedagristics.menu.MachineMenu;
 import io.github.sudabake.appliedagristics.network.Messages;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import java.util.List;
 
 /** Uses the same screen, slot, toolbar and upgrade panel implementation as AE addons. */
@@ -30,9 +31,9 @@ public class AltarScreen extends AEBaseScreen<MachineMenu> {
     }
     public void openIO() { switchToScreen(new AltarIOScreen<>(this)); }
     static void send(MachineMenu menu, int action, long value) {
-        PacketDistributor.sendToServer(new Messages.Control(menu.machine.getBlockPos(), menu.containerId, menu.sessionToken, action, "", value, ItemStack.EMPTY));
+        ClientPacketDistributor.sendToServer(new Messages.Control(menu.machine.getBlockPos(), menu.containerId, menu.sessionToken, action, "", value, ItemStack.EMPTY));
     }
-    @Override public void drawBG(GuiGraphics graphics, int offsetX, int offsetY, int mouseX, int mouseY, float partialTick) {
+    @Override public void drawBG(GuiGraphicsExtractor graphics, int offsetX, int offsetY, int mouseX, int mouseY, float partialTick) {
         super.drawBG(graphics, offsetX, offsetY, mouseX, mouseY, partialTick);
         for (var slot : menu.slots) {
             if (!menu.getSlots(SlotSemantics.UPGRADE).contains(slot) && slot.isActive())
@@ -43,11 +44,11 @@ public class AltarScreen extends AEBaseScreen<MachineMenu> {
     }
     @Override protected void updateBeforeRender() {
         super.updateBeforeRender();
-        boolean enabled=menu.state.getBoolean("autoOutput");
+        boolean enabled=menu.state.getBooleanOr("autoOutput", false);
         autoOutput.set(enabled ? appeng.api.config.YesNo.YES : appeng.api.config.YesNo.NO);
         directionButton.setVisibility(enabled);
         setTextContent("dialog_title",menu.machine.getDisplayName());
-        setTextContent("state", Component.translatable("status.appliedagristics." + menu.state.getString("status")));
-        setTextContent("speed", Component.literal("×" + (1 << menu.state.getInt("acceleration"))));
+        setTextContent("state", Component.translatable("status.appliedagristics." + menu.state.getStringOr("status", "")));
+        setTextContent("speed", Component.literal("×" + (1 << menu.state.getIntOr("acceleration", 0))));
     }
 }

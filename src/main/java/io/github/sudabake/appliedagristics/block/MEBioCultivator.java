@@ -1,4 +1,8 @@
 package io.github.sudabake.appliedagristics.block;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.level.storage.ValueInput;
+
+import io.github.sudabake.appliedagristics.registry.StackTags;
 
 import appeng.api.config.*;
 import appeng.api.stacks.*;
@@ -153,22 +157,24 @@ public final class MEBioCultivator extends AEProcessingMachine {
   }
 
   @Override
-  protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-    super.saveAdditional(tag, registries);
-    tag.putDouble("bioProgress", progress);
+  protected void saveAdditional(ValueOutput output) {
+    super.saveAdditional(output);
+        var registries = level.registryAccess();
+    output.putDouble("bioProgress", progress);
     var saved = new ListTag();
-    for (var stack : work) saved.add(stack.saveOptional(registries));
-    tag.put("bioWork", saved);
+    for (var stack : work) saved.add(StackTags.saveOptional(stack, registries));
+    StackTags.storeList(output, "bioWork", saved);
   }
 
   @Override
-  protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-    super.loadAdditional(tag, registries);
-    double value = tag.getDouble("bioProgress");
+  protected void loadAdditional(ValueInput input) {
+    super.loadAdditional(input);
+        var registries = input.lookup();
+    double value = input.getDoubleOr("bioProgress", 0.0);
     progress = Double.isFinite(value) ? Math.clamp(value, 0, Balance.ME_BIO_TICKS.get()) : 0;
     var loaded = new ArrayList<ItemStack>();
-    for (var raw : tag.getList("bioWork", Tag.TAG_COMPOUND))
-      loaded.add(ItemStack.parseOptional(registries, (CompoundTag) raw));
+    for (var raw : StackTags.readList(input, "bioWork"))
+      loaded.add(StackTags.read(registries, (CompoundTag) raw));
     work = List.copyOf(loaded);
   }
 

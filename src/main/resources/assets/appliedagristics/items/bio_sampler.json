@@ -1,0 +1,15 @@
+{
+  "model": {
+    "type": "minecraft:condition",
+    "property": "minecraft:has_component",
+    "component": "appliedagristics:bio_identity",
+    "on_true": {
+      "type": "minecraft:model",
+      "model": "appliedagristics:item/bio_sampler_sampled"
+    },
+    "on_false": {
+      "type": "minecraft:model",
+      "model": "appliedagristics:item/bio_sampler"
+    }
+  }
+}

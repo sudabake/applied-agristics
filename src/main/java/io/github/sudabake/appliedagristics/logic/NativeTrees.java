@@ -30,12 +30,12 @@ public final class NativeTrees {
         if (!(level instanceof ServerLevel) || !(seed.getItem() instanceof BlockItem item) || !(item.getBlock() instanceof SaplingBlock sapling)) return null;
         var grower=(TreeGrowerAccessor)(Object)((SaplingAccessor)sapling).agristicsTreeGrower();
         if (grower==null) return null;
-        var features=level.registryAccess().registryOrThrow(Registries.CONFIGURED_FEATURE);
+        var features=level.registryAccess().lookupOrThrow(Registries.CONFIGURED_FEATURE);
         var keys=Stream.of(grower.agristicsTree(),grower.agristicsMegaTree(),
                 grower.agristicsSecondaryTree(),grower.agristicsSecondaryMegaTree()).flatMap(Optional::stream).distinct().toList();
         for (var key:keys) {
-            var source = CropSources.probe("resolve", key.location().toString(), seed, () -> {
-                var feature = features.get(key);
+            var source = CropSources.probe("resolve", key.identifier().toString(), seed, () -> {
+                var feature = features.get(key).map(Holder::value).orElse(null);
                 return feature != null && feature.config() instanceof TreeConfiguration tree
                         ? inspectTrunk((ServerLevel) level, seed, sapling, tree.trunkProvider) : null;
             });
@@ -50,9 +50,9 @@ public final class NativeTrees {
         var knownDrops = new HashMap<BlockState, List<ItemStack>>();
         var random = RandomSource.create(742019L);
         for (int sample = 0; sample < 64; sample++) {
-            var state = trunk.getState(random, BlockPos.ZERO);
+            var state = trunk.getState(level, random, BlockPos.ZERO);
             var drops = knownDrops.computeIfAbsent(state, value -> displayDrops(level, value));
-            if (!drops.isEmpty() && table == null) table = state.getBlock().getLootTable();
+            if (!drops.isEmpty() && table == null) table = state.getBlock().getLootTable().orElse(null);
             for (var stack : drops) logs.putIfAbsent(appeng.api.stacks.AEItemKey.of(stack), stack);
         }
         return logs.isEmpty() ? null : new Source(seed.copyWithCount(1), trunk, List.copyOf(logs.values()),
@@ -60,8 +60,9 @@ public final class NativeTrees {
     }
 
     private static List<ItemStack> displayDrops(ServerLevel level,BlockState state) {
-        var table=state.getBlock().getLootTable();
-        var possible=BioLootCatalog.possibleTableItems(level,table.location());
+        var table=state.getBlock().getLootTable().orElse(null);
+        if (table == null) return List.of();
+        var possible=BioLootCatalog.possibleTableItems(level,table.identifier());
         var blockItem=new ItemStack(state.getBlock());
         if(!blockItem.isEmpty() && possible.contains(blockItem.getItem())) return List.of(blockItem);
         // Resolve state-dependent replacements without advancing world RNG or running global loot modifiers.
@@ -69,7 +70,7 @@ public final class NativeTrees {
                 .withParameter(LootContextParams.BLOCK_STATE,state)
                 .withParameter(LootContextParams.ORIGIN,net.minecraft.world.phys.Vec3.ZERO)
                 .withParameter(LootContextParams.TOOL,ItemStack.EMPTY).create(LootContextParamSets.BLOCK);
-        var context=new LootContext.Builder(params).withOptionalRandomSeed(742019L).create(Optional.of(table.location()));
+        var context=new LootContext.Builder(params).withOptionalRandomSeed(742019L).create(Optional.of(table.identifier()));
         var result=new ArrayList<ItemStack>();
         level.getServer().reloadableRegistries().getLootTable(table).getRandomItemsRaw(context,
                 stack->{if(!stack.isEmpty()) result.add(stack.copyWithCount(1));});
@@ -80,7 +81,7 @@ public final class NativeTrees {
 
     private record Source(ItemStack seed,BlockStateProvider trunk,List<ItemStack> logs,BlockState display,
                           ResourceKey<LootTable> table) implements CropSource {
-        @Override public String provider() { return "native tree (" + table.location() + ")"; }
+        @Override public String provider() { return "native tree (" + table.identifier() + ")"; }
         @Override public ItemStack product() { return logs.getFirst().copy(); }
         @Override public List<ItemStack> previewOutputs(ServerLevel level) {
             var result=new ArrayList<>(logs.stream().map(ItemStack::copy).toList());
@@ -97,12 +98,12 @@ public final class NativeTrees {
         @Override public boolean reproduces() { return true; }
         @Override public ResourceKey<LootTable> cachedLootTable() { return table; }
         @Override public List<ItemStack> harvest(ServerLevel level,BlockPos pos,ItemStack soil) {
-            var state=trunk.getState(level.random,pos);
-            int blocks=1+level.random.nextInt(4);
+            var state=trunk.getState(level, level.getRandom(), pos);
+            int blocks=1+level.getRandom().nextInt(4);
             var result=new ArrayList<ItemStack>();
             for(int block=0;block<blocks;block++)
                 result.addAll(Harvests.inField(level,pos,state,soil,()->Block.getDrops(state,level,pos.above(),null)));
-            if (level.random.nextDouble()<.05) result.add(seed.copy());
+            if (level.getRandom().nextDouble()<.05) result.add(seed.copy());
             return result;
         }
     }

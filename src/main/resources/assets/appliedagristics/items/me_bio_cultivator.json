@@ -1,0 +1,19 @@
+{
+  "model": {
+    "type": "minecraft:composite",
+    "models": [
+      {
+        "type": "minecraft:model",
+        "model": "appliedagristics:item/me_bio_cultivator_opaque"
+      },
+      {
+        "type": "minecraft:model",
+        "model": "appliedagristics:item/me_bio_cultivator_cells"
+      },
+      {
+        "type": "minecraft:model",
+        "model": "appliedagristics:item/me_bio_cultivator_transparent"
+      }
+    ]
+  }
+}

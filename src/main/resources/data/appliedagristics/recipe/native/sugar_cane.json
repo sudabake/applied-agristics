@@ -1,8 +1,6 @@
 {
   "type": "appliedagristics:planting",
-  "seed": {
-    "item": "minecraft:sugar_cane"
-  },
+  "seed": "minecraft:sugar_cane",
   "outputs": [
     {
       "id": "minecraft:sugar_cane",

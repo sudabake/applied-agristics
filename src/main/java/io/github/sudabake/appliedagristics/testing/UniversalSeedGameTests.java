@@ -5,11 +5,10 @@ import io.github.sudabake.appliedagristics.biology.*;
 import io.github.sudabake.appliedagristics.block.*;
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.*;
 import net.minecraft.world.level.block.Blocks;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import appeng.api.config.Actionable;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
@@ -18,13 +17,12 @@ import appeng.blockentity.storage.DriveBlockEntity;
 import appeng.core.definitions.AEBlocks;
 import java.util.*;
 
-@PrefixGameTestTemplate(false)
 public final class UniversalSeedGameTests {
-    private static final ResourceLocation COW = ResourceLocation.parse("minecraft:cow"), PIG = ResourceLocation.parse("minecraft:pig");
-    @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+    private static final Identifier COW = Identifier.parse("minecraft:cow"), PIG = Identifier.parse("minecraft:pig");
+    @AgristicsTest(240)
     public static void aeTransientRecipeTransferKeepsBiologicalIdentity(GameTestHelper h) {
         h.setBlock(0, 1, 1, AEBlocks.CREATIVE_ENERGY_CELL.block()); h.setBlock(1, 1, 1, AEBlocks.DRIVE.block());
-        DriveBlockEntity drive = h.getBlockEntity(new BlockPos(1, 1, 1));
+        DriveBlockEntity drive = h.getBlockEntity(new BlockPos(1, 1, 1), DriveBlockEntity.class);
         drive.getInternalInventory().setItemDirect(0, appeng.core.definitions.AEItems.ITEM_CELL_1K.stack());
         // Local test player, no login handshake or unrelated datapack-sync packets.
         var cookie = net.minecraft.server.network.CommonListenerCookie.createInitial(new com.mojang.authlib.GameProfile(UUID.randomUUID(), "transfer-test"), false);
@@ -61,36 +59,36 @@ public final class UniversalSeedGameTests {
             for (int slot = 0; slot < 3; slot++) h.assertTrue(COW.equals(BioData.identity(menu.getCraftingMatrix().getStackInSlot(slot))), "Every filled slot has cow identity: slot=" + slot + " stack=" + menu.getCraftingMatrix().getStackInSlot(slot));
             h.assertTrue(storage.getAvailableStacks().get(cow) == 6 && storage.getAvailableStacks().get(pig) == 65, "Extract exactly three cow essences and return wrong grid item");
             var input = CraftingInput.of(3, 1, List.of(menu.getCraftingMatrix().getStackInSlot(0), menu.getCraftingMatrix().getStackInSlot(1), menu.getCraftingMatrix().getStackInSlot(2)));
-            var recipe = h.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, h.getLevel()).orElseThrow();
-            h.assertTrue(recipe.value().assemble(input, h.getLevel().registryAccess()).is(Items.BEEF), "AE-filled real crafting grid produces selected cow loot");
+            var recipe = h.getLevel().getServer().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, h.getLevel()).orElseThrow();
+            h.assertTrue(recipe.value().assemble(input).is(Items.BEEF), "AE-filled real crafting grid produces selected cow loot");
             h.succeed();
         });
     }
-    @GameTest(template = "empty", templateNamespace = Agristics.ID)
+    @AgristicsTest
     public static void lootPatternsAndAECompatibility(GameTestHelper h) {
         var drops = BioLootCatalog.drops(h.getLevel(), COW);
         h.assertTrue(drops.contains(Items.BEEF) && drops.contains(Items.LEATHER) && drops.contains(Items.COOKED_BEEF), "Enumerate raw and conditional cooked loot types");
-        h.assertTrue(BioLootCatalog.drops(h.getLevel(), ResourceLocation.parse("minecraft:wither")).contains(Items.NETHER_STAR), "Include code-generated wither star");
-        h.assertTrue(BioLootCatalog.drops(h.getLevel(), ResourceLocation.parse("minecraft:ender_dragon")).contains(Items.DRAGON_EGG), "Include special dragon egg");
-        h.assertTrue(BioLootCatalog.drops(h.getLevel(), ResourceLocation.parse("minecraft:drowned")).contains(Items.TRIDENT), "Include natural equipment drops outside loot table");
-        h.assertTrue(BioLootCatalog.drops(h.getLevel(), ResourceLocation.parse("minecraft:creeper")).contains(Items.CREEPER_HEAD), "Include charged-creeper head drop");
-        var sheep = BioLootCatalog.drops(h.getLevel(), ResourceLocation.parse("minecraft:sheep"));
+        h.assertTrue(BioLootCatalog.drops(h.getLevel(), Identifier.parse("minecraft:wither")).contains(Items.NETHER_STAR), "Include code-generated wither star");
+        h.assertTrue(BioLootCatalog.drops(h.getLevel(), Identifier.parse("minecraft:ender_dragon")).contains(Items.DRAGON_EGG), "Include special dragon egg");
+        h.assertTrue(BioLootCatalog.drops(h.getLevel(), Identifier.parse("minecraft:drowned")).contains(Items.TRIDENT), "Include natural equipment drops outside loot table");
+        h.assertTrue(BioLootCatalog.drops(h.getLevel(), Identifier.parse("minecraft:creeper")).contains(Items.CREEPER_HEAD), "Include charged-creeper head drop");
+        var sheep = BioLootCatalog.drops(h.getLevel(), Identifier.parse("minecraft:sheep"));
         h.assertTrue(sheep.size() > 11 && sheep.contains(Items.BLACK_WOOL) && sheep.contains(Items.WHITE_WOOL), "More than eleven drops and variant tables supported");
         var patterns = new HashSet<Integer>(); for (int i = 0; i < BioPatterns.capacity(); i++) h.assertTrue(patterns.add(BioPatterns.canonical(BioPatterns.at(i))), "No mirrored/translated pattern collisions");
         for (int index = 0; index < sheep.size(); index++) {
             var stacks = new ArrayList<ItemStack>(Collections.nCopies(9, ItemStack.EMPTY)); int mask = BioPatterns.at(index);
-            for (int i = 0; i < 9; i++) if ((mask & 1 << i) != 0) stacks.set(i, BioData.withIdentity(Agristics.BIO_ESSENCE.get(), ResourceLocation.parse("minecraft:sheep")));
-            var input = CraftingInput.of(3, 3, stacks); var recipe = h.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, h.getLevel()).orElseThrow();
-            var output = recipe.value().assemble(input, h.getLevel().registryAccess()); h.assertTrue(output.is(sheep.get(index)), "Each shape produces its indexed drop, including overflow");
+            for (int i = 0; i < 9; i++) if ((mask & 1 << i) != 0) stacks.set(i, BioData.withIdentity(Agristics.BIO_ESSENCE.get(), Identifier.parse("minecraft:sheep")));
+            var input = CraftingInput.of(3, 3, stacks); var recipe = h.getLevel().getServer().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, h.getLevel()).orElseThrow();
+            var output = recipe.value().assemble(input); h.assertTrue(output.is(sheep.get(index)), "Each shape produces its indexed drop, including overflow");
             var encoded = PatternDetailsHelper.encodeCraftingPattern(recipe, stacks.toArray(ItemStack[]::new), output, false, false);
             var decoded = PatternDetailsHelper.decodePattern(encoded, h.getLevel());
             h.assertTrue(decoded != null && decoded.getPrimaryOutput().what().equals(AEItemKey.of(output)), "AE encoded crafting pattern resolves biological recipe");
         }
         var mixed = new ArrayList<ItemStack>(List.of(BioData.withIdentity(Agristics.BIO_ESSENCE.get(), COW), BioData.withIdentity(Agristics.BIO_ESSENCE.get(), PIG), BioData.withIdentity(Agristics.BIO_ESSENCE.get(), COW)));
-        h.assertTrue(h.getLevel().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, CraftingInput.of(3, 1, mixed), h.getLevel()).isEmpty(), "Mixing species cannot craft loot");
+        h.assertTrue(h.getLevel().getServer().getRecipeManager().getRecipeFor(RecipeType.CRAFTING, CraftingInput.of(3, 1, mixed), h.getLevel()).isEmpty(), "Mixing species cannot craft loot");
         h.succeed();
     }
-    @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+    @AgristicsTest(240)
     public static void biologicalNetworkStockIsolation(GameTestHelper h) {
         MultiblockScenarios.biologicalStockIsolation(h);
     }

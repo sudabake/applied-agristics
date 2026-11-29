@@ -14,7 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /** Optional installed-EAEP UI regression. Uses its real widgets and network packets. */
 public final class EaepClientChecks {
@@ -50,14 +50,14 @@ public final class EaepClientChecks {
         });
         if(ticks==60) {
             var button=(Button)field(mc.screen,"eap$uploadBtn");
-            button.onPress();
+            button.onPress(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER, 0, 0));
         }
         if(ticks>60 && !selected && mc.screen.getClass().getName().endsWith("ProviderSelectScreen")) {
             @SuppressWarnings("unchecked") var buttons=(List<Button>)field(mc.screen,"entryButtons");
             var button=buttons.stream().filter(b->b.visible && b.active).findFirst();
             if(button.isPresent()) {
-                Screenshot.grab(mc.gameDirectory,"agr-eaep-provider-selection.png",mc.getMainRenderTarget(),message->{});
-                button.get().onPress();selected=true;
+                Screenshot.grab(mc.gameDirectory, "agr-eaep-provider-selection.png", mc.getMainRenderTarget(), 1, message->{});
+                button.get().onPress(new net.minecraft.client.input.KeyEvent(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER, 0, 0));selected=true;
             }
         }
         if(selected && ticks%20==0 && !dispatched) mc.getSingleplayerServer().execute(()-> {
@@ -67,7 +67,7 @@ public final class EaepClientChecks {
             for(int slot=0;slot<inventory.size();slot++) {
                 var pattern=PatternDetailsHelper.decodePattern(inventory.getStackInSlot(slot),level);
                 if(pattern==null) continue;
-                var expected=AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(),ResourceLocation.parse("minecraft:cow")));
+                var expected=AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(),Identifier.parse("minecraft:cow")));
                 if(!pattern.getPrimaryOutput().what().equals(expected)) throw new IllegalStateException("EAEP changed biological output identity");
                 var counters=new KeyCounter[pattern.getInputs().length];
                 for(int i=0;i<counters.length;i++) {
@@ -83,7 +83,7 @@ public final class EaepClientChecks {
         });
         if(dispatched && ticks%20==0) mc.getSingleplayerServer().execute(()-> {
             var drive=(DriveBlockEntity)mc.getSingleplayerServer().overworld().getBlockEntity(PROVIDER.south());
-            var key=AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(),ResourceLocation.parse("minecraft:cow")));
+            var key=AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(),Identifier.parse("minecraft:cow")));
             var storage=drive.getMainNode().getGrid().getStorageService().getInventory();
             passed=storage.extract(key,1,appeng.api.config.Actionable.SIMULATE,appeng.api.networking.security.IActionSource.ofMachine(drive))==1;
             if(ticks%100==0) {

@@ -10,7 +10,7 @@ import mezz.jei.api.helpers.IGuiHelper;
 import mezz.jei.api.recipe.*;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
@@ -74,7 +74,7 @@ final class PlantingProductsCategory implements IRecipeCategory<PlantingCatalog.
   public void draw(
       PlantingCatalog.Entry recipe,
       IRecipeSlotsView slots,
-      GuiGraphics graphics,
+      GuiGraphicsExtractor graphics,
       double x,
       double y) {
     arrow.draw(graphics, 44, 27);

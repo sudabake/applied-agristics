@@ -14,7 +14,7 @@ def install():
     trees = {
         'oak_sapling': 'oak_log', 'spruce_sapling': 'spruce_log',
         'birch_sapling': 'birch_log', 'jungle_sapling': 'jungle_log',
-        'acacia_sapling': 'acacia_log', 'dark_oak_sapling': 'dark_oak_log',
+        'acacia_sapling': 'acacia_log', 'dark_oak_sapling': 'dark_oak_log', 'pale_oak_sapling': 'pale_oak_log',
         'cherry_sapling': 'cherry_log', 'mangrove_propagule': 'mangrove_log',
         'azalea': 'oak_log', 'flowering_azalea': 'oak_log',
         'crimson_fungus': 'crimson_stem', 'warped_fungus': 'warped_stem',

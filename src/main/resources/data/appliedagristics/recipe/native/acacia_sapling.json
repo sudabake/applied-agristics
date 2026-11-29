@@ -1,8 +1,6 @@
 {
   "type": "appliedagristics:planting",
-  "seed": {
-    "item": "minecraft:acacia_sapling"
-  },
+  "seed": "minecraft:acacia_sapling",
   "outputs": [
     {
       "id": "minecraft:acacia_log",

@@ -1,6 +1,6 @@
 {
-  "dry_run": false,
   "version": "1.4.1",
-  "type": "release",
-  "target": "github-curseforge"
+  "type": "beta",
+  "target": "github-curseforge",
+  "dry_run": true
 }

@@ -3,11 +3,11 @@ package io.github.sudabake.appliedagristics.block;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 
 /** Keeps the saved facing name while allowing only the three ports to use six directions. */
 public final class PlanterOrientation {
-    public static DirectionProperty property(BlockState state) {
+    public static EnumProperty<Direction> property(BlockState state) {
         return state.hasProperty(BlockStateProperties.FACING)?BlockStateProperties.FACING:PlanterPartBlock.FACING;
     }
     public static Direction facing(BlockState state) { return state.getValue(property(state)); }

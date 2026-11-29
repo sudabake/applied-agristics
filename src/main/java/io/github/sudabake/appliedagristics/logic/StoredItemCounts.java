@@ -1,5 +1,7 @@
 package io.github.sudabake.appliedagristics.logic;
 
+import io.github.sudabake.appliedagristics.registry.StackTags;
+
 import appeng.api.stacks.AEItemKey;
 import java.util.Map;
 import net.minecraft.core.HolderLookup;
@@ -15,8 +17,8 @@ public final class StoredItemCounts {
         var unresolved = new ListTag();
         for (var raw : entries) {
             var entry = (CompoundTag) raw;
-            var key = AEItemKey.fromTag(registries, entry.getCompound("key"));
-            long count = entry.getLong("count");
+            var key = StackTags.readKey(registries, entry.getCompoundOrEmpty("key"));
+            long count = entry.getLongOr("count", 0L);
             long previous = key == null ? 0 : contents.getOrDefault(key, 0L);
             if (key == null || key.toStack(1).isEmpty() || count <= 0 || count > Long.MAX_VALUE - previous) {
                 unresolved.add(entry.copy());
@@ -32,7 +34,7 @@ public final class StoredItemCounts {
         var entries = new ListTag();
         contents.forEach((key, count) -> {
             var entry = new CompoundTag();
-            entry.put("key", key.toTag(registries));
+            entry.put("key", StackTags.key(key, registries));
             entry.putLong("count", count);
             entries.add(entry);
         });

@@ -1,5 +1,7 @@
 package io.github.sudabake.appliedagristics.testing;
 
+import io.github.sudabake.appliedagristics.registry.StackTags;
+
 import appeng.api.stacks.AEItemKey;
 import io.github.sudabake.appliedagristics.*;
 import io.github.sudabake.appliedagristics.biology.BioData;
@@ -14,12 +16,10 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.GameType;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@PrefixGameTestTemplate(false)
 public final class ReferenceAdoptionTests {
     private static CompoundTag entry(CompoundTag key,long count) {
         var entry=new CompoundTag();entry.put("key",key.copy());entry.putLong("count",count);return entry;
@@ -27,37 +27,37 @@ public final class ReferenceAdoptionTests {
     private static CompoundTag missing() {
         var key=new CompoundTag();key.putString("id","missing_mod:seed");return key;
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void unknownCountsSurvivePortableStorage(GameTestHelper h) {
         var registries=h.getLevel().registryAccess();
         for (var block:List.of(Agristics.SEEDS.get(),Agristics.ESSENCE_VAULT.get())) {
             var machine=(MachineEntity)block.newBlockEntity(h.absolutePos(new BlockPos(1,1,1)),block.defaultBlockState());machine.setLevel(h.getLevel());
             String name=machine instanceof SeedStorage ? "seeds" : "essences";
-            var valid=AEItemKey.of(new ItemStack(Items.WHEAT_SEEDS)).toTag(registries);
+            var valid=io.github.sudabake.appliedagristics.registry.StackTags.key(AEItemKey.of(new ItemStack(Items.WHEAT_SEEDS)), registries);
             var badComponent=valid.copy();var components=new CompoundTag();components.putInt("missing_mod:identity",123);badComponent.put("components",components);
             var raw=entry(missing(),9000000000L);raw.putString("futureMetadata","keep verbatim");
             var list=new ListTag();list.add(entry(valid,3));list.add(entry(valid,4));list.add(raw);list.add(entry(badComponent,17));
-            var tag=machine.saveWithFullMetadata(registries);tag.put(name,list);machine.loadWithComponents(tag,registries);
-            h.assertTrue(machine.snapshot(0,"").getInt("unresolved")==2,"Missing item and component are both visible as recovery entries");
-            var item=new ItemStack(block);machine.saveToItem(item,registries);
+            var tag=machine.saveWithFullMetadata(registries);tag.put(name,list);machine.loadWithComponents(TestSupport.input(tag, registries));
+            h.assertTrue(machine.snapshot(0,"").getIntOr("unresolved", 0)==2,"Missing item and component are both visible as recovery entries");
+            var item=new ItemStack(block);machine.savePortableContents(item,registries);
             var restored=(MachineEntity)block.newBlockEntity(machine.getBlockPos(),block.defaultBlockState());restored.setLevel(h.getLevel());
-            restored.loadWithComponents(item.get(DataComponents.BLOCK_ENTITY_DATA).copyTag(),registries);
-            var saved=restored.saveWithFullMetadata(registries).getList(name,Tag.TAG_COMPOUND);
-            h.assertTrue(saved.size()==3 && saved.getCompound(0).getLong("count")==7 && saved.contains(raw) && saved.contains(entry(badComponent,17)),"Pickup and reload preserve valid merged counts and exact unreadable records");
+            restored.loadWithComponents(TestSupport.input(item.get(DataComponents.BLOCK_ENTITY_DATA).copyTagWithoutId(), registries));
+            var saved=restored.saveWithFullMetadata(registries).getListOrEmpty(name);
+            h.assertTrue(saved.size()==3 && saved.getCompoundOrEmpty(0).getLongOr("count", 0L)==7 && saved.contains(raw) && saved.contains(entry(badComponent,17)),"Pickup and reload preserve valid merged counts and exact unreadable records");
         }
         h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void overflowRecordCanResolveAfterSpaceReturns(GameTestHelper h) {
         var registries=h.getLevel().registryAccess();var key=AEItemKey.of(new ItemStack(Items.WHEAT_SEEDS));
-        var list=new ListTag();list.add(entry(key.toTag(registries),Long.MAX_VALUE));list.add(entry(key.toTag(registries),3));
+        var list=new ListTag();list.add(entry(StackTags.key(key, registries),Long.MAX_VALUE));list.add(entry(StackTags.key(key, registries),3));
         var map=new LinkedHashMap<AEItemKey,Long>();var unresolved=StoredItemCounts.load(list,map,registries);
         h.assertTrue(map.get(key)==Long.MAX_VALUE && unresolved.size()==1,"Duplicate overflow neither wraps nor crashes");
         map.put(key,Long.MAX_VALUE-10);var saved=StoredItemCounts.save(map,unresolved,registries);map.clear();
         unresolved=StoredItemCounts.load(saved,map,registries);
         h.assertTrue(unresolved.isEmpty() && map.get(key)==Long.MAX_VALUE-7,"Retained entry resolves on reload when representable");h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void unreadablePaidOutputSurvivesDismantling(GameTestHelper h) {
         var registries=h.getLevel().registryAccess();var pos=h.absolutePos(new BlockPos(1,1,1));
         var machine=new NetworkPlanter(pos,Agristics.NETWORK.get().defaultBlockState());machine.setLevel(h.getLevel());
@@ -66,14 +66,14 @@ public final class ReferenceAdoptionTests {
         var batch=new ListTag();batch.add(raw);task.put("batch",batch);
         var unknownTask=new CompoundTag();unknownTask.putString("id","not a resource id");unknownTask.putString("future","preserve");
         var tasks=new ListTag();tasks.add(task);tasks.add(unknownTask);
-        var tag=machine.saveWithFullMetadata(registries);tag.put("tasks",tasks);machine.loadWithComponents(tag,registries);
+        var tag=machine.saveWithFullMetadata(registries);tag.put("tasks",tasks);machine.loadWithComponents(TestSupport.input(tag, registries));
         var saved=machine.saveWithFullMetadata(registries);
-        h.assertTrue(saved.getList("tasks",10).getCompound(0).getList("batch",10).equals(batch) && saved.getList("tasks",10).contains(unknownTask),"Paid batch and unreadable task survive save-load-save");
-        machine.dropContents();var queue=DeferredDrops.get(h.getLevel()).save(new CompoundTag(),registries);
-        h.assertTrue(queue.getList("sites",10).stream().map(CompoundTag.class::cast).anyMatch(site->site.getList("stacks",10).contains(raw)),"Dismantling transfers unresolved paid output into the world-owned drop queue");
-        h.assertTrue(!queue.getList("recoveries",10).isEmpty(),"Unparseable task metadata remains in world recovery data");h.succeed();
+        h.assertTrue(saved.getListOrEmpty("tasks").getCompoundOrEmpty(0).getListOrEmpty("batch").equals(batch) && saved.getListOrEmpty("tasks").contains(unknownTask),"Paid batch and unreadable task survive save-load-save");
+        machine.dropContents();var queue=TestSupport.encode(DeferredDrops.class, h.getLevel(), DeferredDrops.get(h.getLevel()));
+        h.assertTrue(queue.getListOrEmpty("sites").stream().map(CompoundTag.class::cast).anyMatch(site->site.getListOrEmpty("stacks").contains(raw)),"Dismantling transfers unresolved paid output into the world-owned drop queue");
+        h.assertTrue(!queue.getListOrEmpty("recoveries").isEmpty(),"Unparseable task metadata remains in world recovery data");h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void menuIdentityRejectsReopenedAndOtherMenus(GameTestHelper h) {
         var player=h.makeMockPlayer(GameType.SURVIVAL);var machine=new MEInfusionAltar(h.absolutePos(new BlockPos(1,1,1)),Agristics.ME_INFUSION.get().defaultBlockState());machine.setLevel(h.getLevel());
         var menu=new MachineMenu(7,player.getInventory(),machine,123L);
@@ -85,18 +85,17 @@ public final class ReferenceAdoptionTests {
         } finally {buffer.release();}
         h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void sharedOutputTargetsSeeSameBatchAndExternalConsumption(GameTestHelper h) {
         var fixture=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         h.runAtTickTime(100,()-> {
-            var manager=h.getLevel().getRecipeManager();var original=new ArrayList<>(manager.getRecipes());
+            var manager=h.getLevel().getServer().getRecipeManager();var original=new ArrayList<>(manager.getRecipes());
             var recipes=new ArrayList<net.minecraft.world.item.crafting.RecipeHolder<?>>(original);
             for (var item:List.of(Items.COOKIE,Items.BREAD))
-                recipes.add(new net.minecraft.world.item.crafting.RecipeHolder<>(ResourceLocation.parse("appliedagristics:test/shared_"+item.toString().replace(':','_')),
-                    new PlantingRecipe(net.minecraft.world.item.crafting.Ingredient.of(item),net.minecraft.world.item.crafting.Ingredient.of(net.minecraft.world.level.block.Blocks.DIRT),
+                recipes.add(new net.minecraft.world.item.crafting.RecipeHolder<>(TestSupport.recipeKey(Identifier.parse("appliedagristics:test/shared_"+item.toString().replace(':','_'))), new PlantingRecipe(net.minecraft.world.item.crafting.Ingredient.of(item),net.minecraft.world.item.crafting.Ingredient.of(net.minecraft.world.level.block.Blocks.DIRT),
                     List.of(new ItemStack(Items.DIAMOND,2)),net.minecraft.world.level.block.Blocks.WHEAT.defaultBlockState(),false,200,true)));
             try {
-                manager.replaceRecipes(recipes);CropSources.invalidate();
+                TestSupport.replaceRecipes(manager, recipes);CropSources.invalidate();
                 var planter=fixture.controller();
                 for(var item:List.of(Items.COOKIE,Items.BREAD)) {
                     var stack=new ItemStack(item);fixture.seeds().add(AEItemKey.of(stack),1);
@@ -110,10 +109,10 @@ public final class ReferenceAdoptionTests {
                 planter.step();
                 h.assertTrue(fixture.producedCount(product)==2,"External consumption wakes replenishment on the next five-tick check");
                 h.succeed();
-            } finally {manager.replaceRecipes(original);CropSources.invalidate();}
+            } finally {TestSupport.replaceRecipes(manager, original);CropSources.invalidate();}
         });
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void multipleCropWorkloadProfile(GameTestHelper h) {
         var fixture=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);fixture.modules(4,4,false);
         var crops=Crops.all().stream().filter(c->c.getCruxBlock()==null && c.getRequiredBiomes().isEmpty()).limit(32).toList();

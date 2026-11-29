@@ -6,7 +6,7 @@ import io.github.sudabake.appliedagristics.Crops;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.*;
@@ -18,7 +18,7 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class ImportedPlanting {
     private static final Map<RecipeManager,List<Definition>> CACHE=new WeakHashMap<>();
     private record Drop(ItemStack stack,double chance) {}
-    private record Definition(ResourceLocation id, Ingredient input, Ingredient soil, List<Drop> drops,
+    private record Definition(Identifier id, Ingredient input, Optional<Ingredient> soil, List<Drop> drops,
                               BlockState display, int ticks, boolean debitSeed) {}
 
     private ImportedPlanting() {}
@@ -27,7 +27,7 @@ public final class ImportedPlanting {
         var seeds = new ArrayList<ItemStack>();
         for (var recipe : definitions(level)) {
             var inputs = CropSources.probe("enumerate", recipe.id.toString(), ItemStack.EMPTY,
-                    recipe.input::getItems);
+                    () -> recipe.input.items().map(ItemStack::new).toList());
             if (inputs != null) for (var stack : inputs)
                 if (!stack.isEmpty()) seeds.add(stack.copyWithCount(1));
         }
@@ -41,10 +41,11 @@ public final class ImportedPlanting {
         return null;
     }
     private static synchronized List<Definition> definitions(Level level) {
-        return CACHE.computeIfAbsent(level.getRecipeManager(),ignored->{
+        if (!(level instanceof ServerLevel serverLevel)) return List.of();
+        return CACHE.computeIfAbsent(serverLevel.recipeAccess(),ignored->{
             var result=new ArrayList<Definition>();
             var ops=level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
-            for(var holder:level.getRecipeManager().getRecipes().stream().sorted(Comparator.comparing(recipe->recipe.id().toString())).toList()) {
+            for(var holder:serverLevel.recipeAccess().getRecipes().stream().sorted(Comparator.comparing(recipe->recipe.id().toString())).toList()) {
                 try {
                     var id = BuiltInRegistries.RECIPE_SERIALIZER.getKey(holder.value().getSerializer());
                     if (id == null) continue;
@@ -52,8 +53,8 @@ public final class ImportedPlanting {
                     if (!type.equals("immersiveengineering:cloche") && !type.equals("mekmm:planting")) continue;
                     var json=Recipe.CODEC.encodeStart(ops,holder.value()).getOrThrow().getAsJsonObject();
                     boolean mek=type.equals("mekmm:planting");
-                    var input=Ingredient.CODEC_NONEMPTY.parse(ops,json.get(mek?"item_input":"input")).getOrThrow();
-                    var soil=json.has("soil")?Ingredient.CODEC_NONEMPTY.parse(ops,json.get("soil")).getOrThrow():Ingredient.EMPTY;
+                    var input=Ingredient.CODEC.parse(ops,json.get(mek?"item_input":"input")).getOrThrow();
+                    var soil=json.has("soil")?Optional.of(Ingredient.CODEC.parse(ops,json.get("soil")).getOrThrow()):Optional.<Ingredient>empty();
                     var drops=new ArrayList<Drop>();
                     if(mek) {
                         drops.add(new Drop(ItemStack.CODEC.parse(ops,json.get("main_output")).getOrThrow(),1));
@@ -73,10 +74,10 @@ public final class ImportedPlanting {
                     var display=Blocks.WHEAT.defaultBlockState();
                     if(json.has("render")) {
                         var render=json.getAsJsonObject("render");
-                        if(render.has("block")) display=BuiltInRegistries.BLOCK.get(ResourceLocation.parse(render.get("block").getAsString())).defaultBlockState();
-                    } else if(input.getItems().length>0 && input.getItems()[0].getItem() instanceof BlockItem block) display=block.getBlock().defaultBlockState();
+                        if(render.has("block")) display=BuiltInRegistries.BLOCK.getValue(Identifier.parse(render.get("block").getAsString())).defaultBlockState();
+                    } else if(input.items().findFirst().map(net.minecraft.core.Holder::value).orElse(Items.AIR) instanceof BlockItem block) display=block.getBlock().defaultBlockState();
                     int ticks=json.has("time")?json.get("time").getAsInt():200;
-                    result.add(new Definition(holder.id(),input,soil,List.copyOf(drops),display,Math.max(20,ticks),mek));
+                    result.add(new Definition(holder.id().identifier(),input,soil,List.copyOf(drops),display,Math.max(20,ticks),mek));
                 } catch (RuntimeException | LinkageError exception) {
                     CropSources.reportFailure("import", holder.id().toString(), ItemStack.EMPTY, exception);
                 }
@@ -90,12 +91,11 @@ public final class ImportedPlanting {
         @Override public ItemStack product() { return recipe.drops.getFirst().stack.copy(); }
         @Override public List<ItemStack> previewOutputs(ServerLevel level) { return recipe.drops.stream().filter(drop->drop.chance>0).map(drop->drop.stack.copyWithCount(1)).toList(); }
         @Override public ItemStack networkSoil() {
-            var choices=recipe.soil.getItems();
-            return choices.length==0?Harvests.networkSoil():choices[0].copyWithCount(1);
+            return recipe.soil.stream().flatMap(Ingredient::items).findFirst().map(ItemStack::new).orElseGet(Harvests::networkSoil);
         }
         @Override public BlockState display() { return recipe.display; }
         @Override public int ticks() { return recipe.ticks; }
-        @Override public boolean acceptsSoil(ItemStack soil) { return recipe.soil.isEmpty()?Crops.farmland(soil):recipe.soil.test(soil); }
+        @Override public boolean acceptsSoil(ItemStack soil) { return recipe.soil.isEmpty()?Crops.farmland(soil):recipe.soil.get().test(soil); }
         @Override public boolean canGrow(ServerLevel level,BlockPos pos,ItemStack soil) { return acceptsSoil(soil); }
         @Override public boolean reproduces() {
             int returned=recipe.drops.stream().filter(drop->drop.chance>0 && ItemStack.isSameItemSameComponents(drop.stack,seed))
@@ -107,7 +107,7 @@ public final class ImportedPlanting {
         @Override public List<ItemStack> harvest(ServerLevel level,BlockPos pos,ItemStack soil) {
             var result=new ArrayList<ItemStack>();
             for(var drop:recipe.drops)
-                if(drop.chance==1 || drop.chance>0 && level.random.nextDouble()<drop.chance) result.add(drop.stack.copy());
+                if(drop.chance==1 || drop.chance>0 && level.getRandom().nextDouble()<drop.chance) result.add(drop.stack.copy());
             // MekMM spends one input each operation. Reserve its returned seed as net harvest does.
             if(recipe.debitSeed) Harvests.reserveSeed(result,seed);
             return result;

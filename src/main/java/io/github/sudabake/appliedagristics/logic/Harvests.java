@@ -25,7 +25,7 @@ public final class Harvests {
         // Farmer's Delight seedlings transform into a different block before yielding fruit.
         var id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block);
         if (id.toString().equals("farmersdelight:budding_tomatoes"))
-            block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(net.minecraft.resources.ResourceLocation.parse("farmersdelight:tomatoes"));
+            block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(net.minecraft.resources.Identifier.parse("farmersdelight:tomatoes"));
         var state = block.defaultBlockState();
         if (state.getBlock() instanceof CropBlock crop) return crop.getStateForAge(crop.getMaxAge());
         if (!(block instanceof BushBlock) && !(block instanceof BonemealableBlock)
@@ -51,15 +51,15 @@ public final class Harvests {
         if (state == null) return List.of();
         var block = state.getBlock();
         if (block instanceof StemBlock stem)
-            block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(
+            block = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(
                     ((io.github.sudabake.appliedagristics.mixin.StemAccessor) stem).agrFruit());
-        return io.github.sudabake.appliedagristics.biology.BioLootCatalog.possibleTableItems(level, block.getLootTable().location());
+        return io.github.sudabake.appliedagristics.biology.BioLootCatalog.possibleTableItems(level, block.getLootTable().orElseThrow().identifier());
     }
     public static <T> T inField(ServerLevel level, BlockPos machine, BlockState plant, ItemStack soil, java.util.function.Supplier<T> operation) {
         if (!(soil.getItem() instanceof BlockItem ground)) throw new IllegalArgumentException("Missing soil");
         var old = VIEW.get();
         var groundState = ground.getBlock().defaultBlockState();
-        if (groundState.hasProperty(FarmBlock.MOISTURE)) groundState = groundState.setValue(FarmBlock.MOISTURE, 7);
+        if (groundState.hasProperty(FarmlandBlock.MOISTURE)) groundState = groundState.setValue(FarmlandBlock.MOISTURE, 7);
         var states = new HashMap<BlockPos, BlockState>(); states.put(machine, groundState); states.put(machine.above(), plant);
         if (plant.getBlock() instanceof com.blakebr0.mysticalagriculture.api.crop.ICropProvider provider && provider.getCrop().getCruxBlock() != null)
             states.put(machine.below(), provider.getCrop().getCruxBlock().defaultBlockState());
@@ -79,7 +79,7 @@ public final class Harvests {
                 && (!(crux.getItem() instanceof BlockItem item) || item.getBlock() != crop.getCruxBlock())) return false;
             if (ModConfigs.REQUIRES_EFFECTIVE_FARMLAND.get() && crop != ModCrops.INFERIUM && !crop.getTier().isEffectiveFarmland(ground.getBlock())) return false;
             if (!crop.getRequiredBiomes().isEmpty()) {
-                var biome = level.getBiome(machine).getKey(); if (biome == null || !crop.getRequiredBiomes().contains(biome.location())) return false;
+                var biome = level.getBiome(machine).getKey(); if (biome == null || !crop.getRequiredBiomes().contains(biome.identifier())) return false;
             }
         }
         return inField(level, machine, mature, soil, () -> mature.canSurvive(level, machine.above()));
@@ -139,10 +139,10 @@ public final class Harvests {
         } else {
             if (useCachedLoot(cycles) && plant != null) {
                 var block = plant.getBlock();
-                if (block instanceof StemBlock stem) block = level.registryAccess().registryOrThrow(
-                        net.minecraft.core.registries.Registries.BLOCK).get(((io.github.sudabake.appliedagristics.mixin.StemAccessor) stem).agrFruit());
+                if (block instanceof StemBlock stem) block = level.registryAccess().lookupOrThrow(
+                        net.minecraft.core.registries.Registries.BLOCK).getOrThrow(((io.github.sudabake.appliedagristics.mixin.StemAccessor) stem).agrFruit()).value();
                 expected.putAll(HarvestEstimateCache.get(level).expected(level, pos, seed, soil, plant,
-                        block.getLootTable(), cycles, () -> nativeHarvest(level, pos, seed, soil)));
+                        block.getLootTable().orElseThrow(), cycles, () -> nativeHarvest(level, pos, seed, soil)));
             } else {
                 int samples = (int)Math.min(64, cycles);
                 for (int i = 0; i < samples; i++) for (var drop : nativeHarvest(level, pos, seed, soil))
@@ -167,12 +167,12 @@ public final class Harvests {
     }
     public static List<ItemStack> harvest(ServerLevel level, BlockPos machine, ItemStack seed, ItemStack soil) {
         var drops=new ArrayList<>(nativeHarvest(level,machine,seed,soil));
-        if (!NativeSeedYield.reproduces(level,seed,soil) && level.random.nextDouble()<io.github.sudabake.appliedagristics.Balance.FALLBACK_SEED_CHANCE.get()) drops.add(seed.copyWithCount(1));
+        if (!NativeSeedYield.reproduces(level,seed,soil) && level.getRandom().nextDouble()<io.github.sudabake.appliedagristics.Balance.FALLBACK_SEED_CHANCE.get()) drops.add(seed.copyWithCount(1));
         return drops;
     }
     private static void addFallback(ServerLevel level,ItemStack seed,ItemStack soil,long cycles,Map<appeng.api.stacks.AEItemKey,Long> result) {
         if (!NativeSeedYield.reproduces(level,seed,soil)) {
-            long extra=SeedReproduction.roll(cycles,io.github.sudabake.appliedagristics.Balance.FALLBACK_SEED_CHANCE.get(),level.random::nextDouble,level.random::nextGaussian);
+            long extra=SeedReproduction.roll(cycles,io.github.sudabake.appliedagristics.Balance.FALLBACK_SEED_CHANCE.get(),level.getRandom()::nextDouble,level.getRandom()::nextGaussian);
             if (extra>0) result.merge(appeng.api.stacks.AEItemKey.of(seed.copyWithCount(1)),extra,Math::addExact);
         }
     }
@@ -185,7 +185,7 @@ public final class Harvests {
             // Stems keep their plant: harvest their fruit, not the broken stem's seeds.
             if (mature.getBlock() instanceof StemBlock stem) {
                 var fruit = ((io.github.sudabake.appliedagristics.mixin.StemAccessor) stem).agrFruit();
-                var block = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BLOCK).get(fruit);
+                var block = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK).getOrThrow(fruit).value();
                 return new ArrayList<>(Block.getDrops(block.defaultBlockState(), level, machine.above(), null));
             }
             var drops = new ArrayList<>(Block.getDrops(mature, level, machine.above(), null));

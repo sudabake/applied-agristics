@@ -1,4 +1,14 @@
 package io.github.sudabake.appliedagristics.block;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.level.storage.ValueInput;
+import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.transaction.SnapshotJournal;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+
+import io.github.sudabake.appliedagristics.registry.StackTags;
 
 import io.github.sudabake.appliedagristics.*;
 import io.github.sudabake.appliedagristics.logic.CropSources;
@@ -38,20 +48,55 @@ public final class EarlyPlanter extends MachineEntity {
     @Override protected void inventoryChanged(int slot) {
         if (slot < 2) failedGeneration = -1;
         if (slot < 2 && clock != null && pending == null) { clock.reset(); lastHarvestTick=Long.MIN_VALUE; }
-        if (slot<2 && level!=null && !level.isClientSide) level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+        if (slot<2 && level!=null && !level.isClientSide()) level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
     }
     @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         var tag=new CompoundTag(); var seed=items.getStackInSlot(0);
-        if (!seed.isEmpty()) tag.put("displaySeed",seed.copyWithCount(1).save(registries));
-        var soil=items.getStackInSlot(1); if (!soil.isEmpty()) tag.put("displaySoil",soil.copyWithCount(1).save(registries)); return tag;
+        if (!seed.isEmpty()) tag.put("displaySeed",StackTags.save(seed.copyWithCount(1), registries));
+        var soil=items.getStackInSlot(1); if (!soil.isEmpty()) tag.put("displaySoil",StackTags.save(soil.copyWithCount(1), registries)); return tag;
     }
-    @Override public void handleUpdateTag(CompoundTag tag,HolderLookup.Provider registries) { items.setStackInSlot(0,ItemStack.parseOptional(registries,tag.getCompound("displaySeed"))); items.setStackInSlot(1,ItemStack.parseOptional(registries,tag.getCompound("displaySoil"))); }
+    @Override public void handleUpdateTag(ValueInput input) {
+        items.setStackInSlot(0, input.read("displaySeed", ItemStack.OPTIONAL_CODEC).orElse(ItemStack.EMPTY));
+        items.setStackInSlot(1, input.read("displaySoil", ItemStack.OPTIONAL_CODEC).orElse(ItemStack.EMPTY));
+    }
     @Override public java.util.List<ItemStack> breakContents() { var drops=super.breakContents(); if (pending!=null) pending.forEach(s->drops.add(s.copy())); return drops; }
     @Override public net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket getUpdatePacket() { return net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket.create(this); }
-    @Override public void onDataPacket(net.minecraft.network.Connection connection,net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket packet,HolderLookup.Provider registries) { handleUpdateTag(packet.getTag(),registries); }
-    public IItemHandler automation(Direction side) {
-        return new RangedWrapper(items, side == Direction.DOWN ? 2 : 0, side == Direction.DOWN ? 11 : 2);
+    public ResourceHandler<ItemResource> automation(Direction side) {
+        if (side == Direction.DOWN) return automationSlots(2, 9, (slot, stack) -> false, slot -> true);
+        return automationSlots(0, 2, items::isItemValid, slot -> true);
     }
+
+    public final ResourceHandler<FluidResource> waterPort = new ResourceHandler<>() {
+        private final SnapshotJournal<FluidStack> journal = new SnapshotJournal<>() {
+            @Override protected FluidStack createSnapshot() { return water.getFluid().copy(); }
+            @Override protected void revertToSnapshot(FluidStack snapshot) { water.setFluid(snapshot); }
+            @Override protected void onRootCommit(FluidStack previous) { setChanged(); }
+        };
+
+        @Override public int size() { return 1; }
+        @Override public FluidResource getResource(int slot) { return FluidResource.of(water.getFluidInTank(slot)); }
+        @Override public long getAmountAsLong(int slot) { return water.getFluidInTank(slot).getAmount(); }
+        @Override public long getCapacityAsLong(int slot, FluidResource resource) { return water.getTankCapacity(slot); }
+        @Override public boolean isValid(int slot, FluidResource resource) { return slot == 0 && resource.getFluid() == Fluids.WATER; }
+        @Override public int insert(int slot, FluidResource resource, int amount, TransactionContext transaction) {
+            if (amount <= 0 || !isValid(slot, resource)) return 0;
+            int added = water.fill(resource.toStack(amount), FluidAction.SIMULATE);
+            if (added > 0) {
+                journal.updateSnapshots(transaction);
+                water.setFluid(resource.toStack(water.getFluidAmount() + added));
+            }
+            return added;
+        }
+        @Override public int extract(int slot, FluidResource resource, int amount, TransactionContext transaction) {
+            if (slot != 0 || amount <= 0 || resource.isEmpty() || !resource.matches(water.getFluid())) return 0;
+            int drained = Math.min(amount, water.getFluidAmount());
+            if (drained > 0) {
+                journal.updateSnapshots(transaction);
+                water.setFluid(resource.toStack(water.getFluidAmount() - drained));
+            }
+            return drained;
+        }
+    };
     @Override public void step() {
         var seed = items.getStackInSlot(0); var soil = items.getStackInSlot(1);
         if (!Harvests.seed(seed,level) || soil.isEmpty()) { status = "missing_inputs"; clock.reset(); return; }
@@ -106,13 +151,15 @@ public final class EarlyPlanter extends MachineEntity {
             return new Cycle(dryTicks, wetTicks);
         });
     }
-    @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.saveAdditional(tag, registries);
-        if (pending != null) { var list = new net.minecraft.nbt.ListTag(); for (var stack : pending) list.add(stack.save(registries)); tag.put("pending", list); } tag.put("water", water.writeToNBT(registries, new CompoundTag())); tag.putInt("dry", clock.dry()); tag.putInt("wet", clock.wet());
+    @Override protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        var registries = level.registryAccess();
+        if (pending != null) { var list = new net.minecraft.nbt.ListTag(); for (var stack : pending) list.add(StackTags.save(stack, registries)); StackTags.storeList(output, "pending", list); } output.putChild("water", water); output.putInt("dry", clock.dry()); output.putInt("wet", clock.wet());
     }
-    @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.loadAdditional(tag, registries); water.readFromNBT(registries, tag.getCompound("water")); clock.restore(tag.getInt("dry"), tag.getInt("wet"));
-        pending = tag.contains("pending") ? new java.util.ArrayList<>() : null; if (pending != null) for (var value : tag.getList("pending", 10)) pending.add(ItemStack.parseOptional(registries, (CompoundTag)value));
+    @Override protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input);
+        var registries = input.lookup(); input.readChild("water", water); clock.restore(input.getIntOr("dry", 0), input.getIntOr("wet", 0));
+        pending = input.list("pending", CompoundTag.CODEC).isPresent() ? new java.util.ArrayList<>() : null; if (pending != null) for (var value : StackTags.readList(input, "pending")) pending.add(StackTags.read(registries, (CompoundTag)value));
     }
     @Override public CompoundTag snapshot(int page, String search) {
         var tag = super.snapshot(page, search); tag.putInt("water", water.getFluidAmount());

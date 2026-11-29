@@ -1,5 +1,7 @@
 package io.github.sudabake.appliedagristics.testing;
 
+import io.github.sudabake.appliedagristics.registry.StackTags;
+
 import appeng.api.config.Actionable;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
@@ -14,11 +16,9 @@ import net.minecraft.world.item.*;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@PrefixGameTestTemplate(false)
 public final class OutputAndStorageTests {
-    @GameTest(template="empty", templateNamespace=Agristics.ID, timeoutTicks=240)
+    @AgristicsTest(240)
     public static void outputPortPushesEntireBufferImmediatelyAndOnlyAcceptsHarvests(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),false);
         var port=f.output();
@@ -28,23 +28,23 @@ public final class OutputAndStorageTests {
             var wheat=AEItemKey.of(new ItemStack(Items.WHEAT));
             h.assertTrue(port.insertLocal(wheat,1024,false)==1024,"The finite buffer accepts all sixteen stacks");
             port.toggleAutoOutput();
-            var chest=h.getLevel().getCapability(Capabilities.ItemHandler.BLOCK,chestPos,port.outputFace().getOpposite());
+            var chest=h.getLevel().getCapability(Capabilities.Item.BLOCK,chestPos,port.outputFace().getOpposite());
             h.assertTrue(port.count(wheat)==0,"Enabling export flushes every stack without a 64-item budget");
             h.assertTrue(port.insertLocal(wheat,128,true)==128 && port.count(wheat)==0,
                     "Simulated harvest insertion has no output side effects");
             h.assertTrue(port.insertLocal(wheat,128,false)==128 && port.count(wheat)==0,
                     "New harvests reach the front container in the same insertion call");
             int received=0;
-            for(int slot=0;slot<chest.getSlots();slot++) {
-                if(chest.getStackInSlot(slot).is(Items.WHEAT)) received+=chest.getStackInSlot(slot).getCount();
-                chest.insertItem(slot,new ItemStack(Items.DIRT,64),false);
+            for(int slot=0;slot<chest.size();slot++) {
+                if(TestSupport.stack(chest, slot).is(Items.WHEAT)) received+=TestSupport.stack(chest, slot).getCount();
+                TestSupport.insert(chest, slot,new ItemStack(Items.DIRT,64),false);
             }
             h.assertTrue(received==1152 && port.insertLocal(wheat,7,false)==7 && port.count(wheat)==7,
                     "A full neighbor preserves actual harvests in the buffer");
             for(var side:Direction.values()) {
                 var pipe=port.automation(side);
-                h.assertTrue(pipe.insertItem(0,new ItemStack(Items.WHEAT),false).getCount()==1
-                        && pipe.extractItem(0,64,true).getCount()==7,
+                h.assertTrue(TestSupport.insert(pipe, 0,new ItemStack(Items.WHEAT),false).getCount()==1
+                        && TestSupport.extract(pipe, 0,64,true).getCount()==7,
                         "All faces reject input and expose output to pipes");
             }
             var player=h.makeMockPlayer(GameType.SURVIVAL);
@@ -53,13 +53,13 @@ public final class OutputAndStorageTests {
             h.assertTrue(!menu.slots.getFirst().mayPlace(new ItemStack(Items.WHEAT))
                     && menu.quickMoveStack(player,16).isEmpty() && port.count(wheat)==7,
                     "Manual placement and shift-click cannot insert into output slots");
-            h.assertTrue(port.automation(Direction.UP).extractItem(0,64,false).getCount()==7 && port.count(wheat)==0,
+            h.assertTrue(TestSupport.extract(port.automation(Direction.UP), 0,64,false).getCount()==7 && port.count(wheat)==0,
                     "Pipe extraction removes the real buffered count exactly once");
             h.succeed();
         });
     }
 
-    @GameTest(template="empty", templateNamespace=Agristics.ID, timeoutTicks=240)
+    @AgristicsTest(240)
     public static void altarAutomaticOutputUsesConfiguredNeighborInsteadOfNetwork(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         f.drive().getInternalInventory().setItemDirect(0,AEItems.ITEM_CELL_1K.stack());
@@ -73,9 +73,9 @@ public final class OutputAndStorageTests {
             altar.toggleAutoOutput();
             altar.items.setStackInSlot(1,new ItemStack(Items.DIAMOND,12));
             altar.step();
-            var chest=h.getLevel().getCapability(Capabilities.ItemHandler.BLOCK,pos.north(),Direction.SOUTH);
+            var chest=h.getLevel().getCapability(Capabilities.Item.BLOCK,pos.north(),Direction.SOUTH);
             var diamond=AEItemKey.of(new ItemStack(Items.DIAMOND));
-            h.assertTrue(chest.getStackInSlot(0).getCount()==12 && altar.items.getStackInSlot(1).isEmpty()
+            h.assertTrue(TestSupport.stack(chest, 0).getCount()==12 && altar.items.getStackInSlot(1).isEmpty()
                     && altar.getMainNode().getGrid().getStorageService().getInventory().getAvailableStacks().get(diamond)==0,
                     "Manual automatic output sends items only to the configured adjacent container");
             altar.configureSide(Direction.NORTH.ordinal(),1);
@@ -87,7 +87,7 @@ public final class OutputAndStorageTests {
         });
     }
 
-    @GameTest(template="empty", templateNamespace=Agristics.ID, timeoutTicks=1200)
+    @AgristicsTest(1200)
     public static void moduleChangesAndSeedCollectionKeepActualNetworkCounts(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         for(var item:List.of(Items.WHEAT_SEEDS,Items.CARROT,Items.BAMBOO,Items.CACTUS,Items.OAK_SAPLING)) {
@@ -140,9 +140,9 @@ public final class OutputAndStorageTests {
     private static long listedCount(PlanterFixture fixture,AEItemKey key) {
         long count=fixture.seeds().count(key)-fixture.seeds().used(key)+fixture.output().count(key);
         var registries=fixture.controller().getLevel().registryAccess();
-        for(var raw:fixture.vault().saveWithFullMetadata(registries).getList("essences",10)) {
+        for(var raw:fixture.vault().saveWithFullMetadata(registries).getListOrEmpty("essences")) {
             var entry=(net.minecraft.nbt.CompoundTag)raw;
-            if(key.equals(AEItemKey.fromTag(registries,entry.getCompound("key")))) count+=entry.getLong("count");
+            if(key.equals(StackTags.readKey(registries,entry.getCompoundOrEmpty("key")))) count+=entry.getLongOr("count", 0L);
         }
         return count;
     }

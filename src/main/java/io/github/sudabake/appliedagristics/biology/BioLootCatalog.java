@@ -24,46 +24,48 @@ import java.util.*;
 /** Enumerate item possibilities, not a random kill. Code-only drops use explicit additions. */
 @EventBusSubscriber(modid = Agristics.ID)
 public final class BioLootCatalog {
-    private static final Map<HolderLookup.Provider, Map<ResourceLocation, List<Item>>> SERVER = new WeakHashMap<>();
+    private static final Map<HolderLookup.Provider, Map<Identifier, List<Item>>> SERVER = new WeakHashMap<>();
     private static final Map<ServerLevel, CatalogPages> PAGES = new WeakHashMap<>();
     private static final int PAGE_BUDGET = 512 * 1024;
     private static final int ENTRY_BUDGET = 768 * 1024;
     private record CatalogPages(long generation, List<CompoundTag> pages) {}
-    private static volatile Map<ResourceLocation, List<Item>> client = Map.of();
+    private static volatile Map<Identifier, List<Item>> client = Map.of();
     private static CompoundTag incoming;
     private static int nextPage;
     private BioLootCatalog() {}
-    public static List<Item> clientDrops(ResourceLocation entity) { return client.getOrDefault(entity, List.of()); }
-    public static Map<ResourceLocation, List<Item>> clientCatalog() { return client; }
+    public static List<Item> clientDrops(Identifier entity) { return client.getOrDefault(entity, List.of()); }
+    public static Map<Identifier, List<Item>> clientCatalog() { return client; }
     /** Optional client integrations can refresh after server loot data arrives or reloads. */
     public static final class ClientCatalogUpdated extends net.neoforged.bus.api.Event {}
-    public static List<Item> drops(Level level, ResourceLocation entity) {
+    public static List<Item> drops(Level level, Identifier entity) {
         if (entity == null) return List.of();
         return level instanceof ServerLevel server ? catalog(server).getOrDefault(entity, List.of()) : clientDrops(entity);
     }
-    public static List<Item> drops(HolderLookup.Provider registries, ResourceLocation entity) {
+    public static List<Item> drops(HolderLookup.Provider registries, Identifier entity) {
         synchronized (SERVER) { var data = SERVER.get(registries); return data == null ? clientDrops(entity) : data.getOrDefault(entity, List.of()); }
     }
-    private static Map<ResourceLocation, List<Item>> catalog(ServerLevel level) {
+    private static Map<Identifier, List<Item>> catalog(ServerLevel level) {
         synchronized (SERVER) { return SERVER.computeIfAbsent(level.registryAccess(), p -> build(level)); }
     }
-    private static Map<ResourceLocation, List<Item>> build(ServerLevel level) {
-        var result = new LinkedHashMap<ResourceLocation, List<Item>>();
+    private static Map<Identifier, List<Item>> build(ServerLevel level) {
+        var result = new LinkedHashMap<Identifier, List<Item>>();
         for (var type : BuiltInRegistries.ENTITY_TYPE) {
             var id = BuiltInRegistries.ENTITY_TYPE.getKey(type); var items = new TreeMap<String, Item>();
             try {
-                var entity = type.create(level); if (!(entity instanceof Mob mob)) continue;
-                collectTable(level, mob.getLootTable().location(), items, new HashSet<>());
+                var entity = type.create(level, net.minecraft.world.entity.EntitySpawnReason.LOAD); if (!(entity instanceof Mob mob)) continue;
+                mob.getLootTable().ifPresent(table -> collectTable(level, table.identifier(), items, new HashSet<>()));
                 // Variant sub-tables, e.g. all sheep wool colors.
                 var prefix = id.getPath().equals("sheep") && id.getNamespace().equals("minecraft") ? "entities/sheep/" : "entities/" + id.getPath() + "/";
-                for (var key : level.getServer().reloadableRegistries().getKeys(Registries.LOOT_TABLE))
-                    if (key.getNamespace().equals(id.getNamespace()) && key.getPath().startsWith(prefix)) collectTable(level, key, items, new HashSet<>());
+                level.getServer().reloadableRegistries().lookup().lookupOrThrow(Registries.LOOT_TABLE).listElementIds()
+                    .map(ResourceKey::identifier)
+                    .filter(key -> key.getNamespace().equals(id.getNamespace()) && key.getPath().startsWith(prefix))
+                    .forEach(key -> collectTable(level, key, items, new HashSet<>()));
             } catch (RuntimeException exception) {
                 org.slf4j.LoggerFactory.getLogger("AppliedAgristics").warn("Unable to enumerate biological loot for {}", id, exception);
             }
             // These are created by entity/world code instead of ordinary loot table entries.
-            if (id.toString().equals("minecraft:wither")) add(items, ResourceLocation.parse("minecraft:nether_star"));
-            if (id.toString().equals("minecraft:ender_dragon")) add(items, ResourceLocation.parse("minecraft:dragon_egg"));
+            if (id.toString().equals("minecraft:wither")) add(items, Identifier.parse("minecraft:nether_star"));
+            if (id.toString().equals("minecraft:ender_dragon")) add(items, Identifier.parse("minecraft:dragon_egg"));
             List<Item> special = switch (id.toString()) {
                 case "minecraft:zombie" -> List.of(Items.ZOMBIE_HEAD, Items.IRON_SWORD, Items.IRON_SHOVEL);
                 case "minecraft:husk", "minecraft:zombie_villager" -> List.of(Items.IRON_SWORD, Items.IRON_SHOVEL);
@@ -82,63 +84,72 @@ public final class BioLootCatalog {
             for (var item : special) add(items, BuiltInRegistries.ITEM.getKey(item));
             for (String override : Balance.BIO_LOOT_ADDITIONS.get()) {
                 var parts = override.split("=", 2); if (parts.length == 2 && parts[0].equals(id.toString()))
-                    for (String item : parts[1].split(",")) { var key = ResourceLocation.tryParse(item.trim()); if (key != null) add(items, key); }
+                    for (String item : parts[1].split(",")) { var key = Identifier.tryParse(item.trim()); if (key != null) add(items, key); }
             }
             result.put(id, List.copyOf(items.values()));
         }
         return BioLootOrder.get(level).reconcile(result);
     }
-    private static void add(Map<String, Item> output, ResourceLocation id) {
+    private static void add(Map<String, Item> output, Identifier id) {
         var item = BuiltInRegistries.ITEM.getOptional(id).orElse(Items.AIR); if (item != Items.AIR) output.put(id.toString(), item);
     }
-    public static List<Item> possibleTableItems(ServerLevel level,ResourceLocation table) {
+    public static List<Item> possibleTableItems(ServerLevel level,Identifier table) {
         var items=new TreeMap<String,Item>();collectTable(level,table,items,new HashSet<>());return List.copyOf(items.values());
     }
-    private static void collectTable(ServerLevel level, ResourceLocation id, Map<String, Item> output, Set<ResourceLocation> visited) {
+    private static void collectTable(ServerLevel level, Identifier id, Map<String, Item> output, Set<Identifier> visited) {
         if (!visited.add(id)) return;
         var table = level.getServer().reloadableRegistries().getLootTable(ResourceKey.create(Registries.LOOT_TABLE, id));
-        var ops = level.getServer().reloadableRegistries().get().createSerializationContext(JsonOps.INSTANCE);
+        var ops = level.getServer().reloadableRegistries().lookup().createSerializationContext(JsonOps.INSTANCE);
         LootTable.DIRECT_CODEC.encodeStart(ops, table).result().ifPresent(json -> {
             collect(level, json, output, visited);
             if (json.toString().contains("minecraft:furnace_smelt")) for (var item : new ArrayList<>(output.values()))
-                level.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.SMELTING, new net.minecraft.world.item.crafting.SingleRecipeInput(new ItemStack(item)), level)
-                    .ifPresent(recipe -> add(output, BuiltInRegistries.ITEM.getKey(recipe.value().getResultItem(level.registryAccess()).getItem())));
+                level.getServer().getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.SMELTING, new net.minecraft.world.item.crafting.SingleRecipeInput(new ItemStack(item)), level)
+                    .ifPresent(recipe -> add(output, BuiltInRegistries.ITEM.getKey(recipe.value().assemble(new net.minecraft.world.item.crafting.SingleRecipeInput(new ItemStack(item))).getItem())));
         });
     }
-    private static void collect(ServerLevel level, JsonElement json, Map<String, Item> output, Set<ResourceLocation> visited) {
+    private static void collect(ServerLevel level, JsonElement json, Map<String, Item> output, Set<Identifier> visited) {
         if (json.isJsonArray()) { for (var value : json.getAsJsonArray()) collect(level, value, output, visited); return; }
         if (!json.isJsonObject()) return;
         var object = json.getAsJsonObject(); String type = object.has("type") ? object.get("type").getAsString() : "";
         if (object.has("name") && object.get("name").isJsonPrimitive()) {
-            var name = ResourceLocation.tryParse(object.get("name").getAsString());
+            var name = Identifier.tryParse(object.get("name").getAsString());
             if (name != null) switch (type) {
                 case "minecraft:item" -> add(output, name);
-                case "minecraft:tag" -> BuiltInRegistries.ITEM.getTag(net.minecraft.tags.TagKey.create(Registries.ITEM, name)).ifPresent(tag -> tag.forEach(item -> add(output, BuiltInRegistries.ITEM.getKey(item.value()))));
+                case "minecraft:tag" -> BuiltInRegistries.ITEM.get(net.minecraft.tags.TagKey.create(Registries.ITEM, name)).ifPresent(tag -> tag.forEach(item -> add(output, BuiltInRegistries.ITEM.getKey(item.value()))));
                 case "minecraft:loot_table" -> collectTable(level, name, output, visited);
                 default -> {}
             }
         }
         if (type.equals("minecraft:loot_table") && object.has("value") && object.get("value").isJsonPrimitive()) {
-            var name = ResourceLocation.tryParse(object.get("value").getAsString()); if (name != null) collectTable(level, name, output, visited);
+            var name = Identifier.tryParse(object.get("value").getAsString()); if (name != null) collectTable(level, name, output, visited);
         }
         for (var entry : object.entrySet()) if (entry.getValue().isJsonObject() || entry.getValue().isJsonArray()) collect(level, entry.getValue(), output, visited);
     }
     @SubscribeEvent public static void sync(OnDatapackSyncEvent event) {
-        if (event.getPlayer() == null) {
-            synchronized (SERVER) { SERVER.clear(); }
-            if (event.getPlayerList().getPlayers().isEmpty()) return;
-        }
-        var level = event.getPlayerList().getServer().overworld();
+        if (event.getPlayer() != null) return;
+        synchronized (SERVER) { SERVER.clear(); }
+        var players = event.getPlayerList().getPlayers();
+        if (players.isEmpty()) return;
+        var pages = pages(event.getPlayerList().getServer().overworld());
+        for (var player : players) sendPages(player, pages);
+    }
+
+    @SubscribeEvent public static void login(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)
+            sendPages(player, pages(player.level().getServer().overworld()));
+    }
+
+    private static CatalogPages pages(ServerLevel level) {
         var pages = PAGES.get(level);
         if (pages == null || pages.generation() != CropSources.generation()) {
             pages = new CatalogPages(CropSources.generation(), connectionPages(level));
             PAGES.put(level, pages);
         }
-        for (var page : pages.pages()) {
-            var payload = new Messages.BiologicalCatalog(page);
-            if (event.getPlayer() != null) PacketDistributor.sendToPlayer(event.getPlayer(), payload);
-            else for (var player : event.getPlayerList().getPlayers()) PacketDistributor.sendToPlayer(player, payload);
-        }
+        return pages;
+    }
+
+    private static void sendPages(net.minecraft.server.level.ServerPlayer player, CatalogPages pages) {
+        for (var page : pages.pages()) PacketDistributor.sendToPlayer(player, new Messages.BiologicalCatalog(page));
     }
 
     private static List<CompoundTag> connectionPages(ServerLevel level) {
@@ -184,7 +195,7 @@ public final class BioLootCatalog {
                     page.put("planting", new ListTag());
                     size = 0;
                 }
-                page.getList(section, Tag.TAG_COMPOUND).add(entry);
+                page.getListOrEmpty(section).add(entry);
                 size += entrySize + 8;
             }
         }
@@ -197,7 +208,7 @@ public final class BioLootCatalog {
     }
 
     public static void receiveClientPage(CompoundTag page, HolderLookup.Provider registries) {
-        int index = page.getInt("page");
+        int index = page.getIntOr("page", 0);
         if (index == 0) {
             incoming = new CompoundTag();
             incoming.put("entities", new ListTag());
@@ -209,9 +220,9 @@ public final class BioLootCatalog {
             return;
         }
         for (var section : List.of("entities", "planting"))
-            incoming.getList(section, Tag.TAG_COMPOUND).addAll(page.getList(section, Tag.TAG_COMPOUND));
+            incoming.getListOrEmpty(section).addAll(page.getListOrEmpty(section));
         nextPage++;
-        if (page.getBoolean("last")) {
+        if (page.getBooleanOr("last", false)) {
             var complete = incoming;
             incoming = null;
             loadClient(complete, registries);
@@ -223,17 +234,17 @@ public final class BioLootCatalog {
     }
 
     private static void loadClient(CompoundTag tag, HolderLookup.Provider registries) {
-        var result = new HashMap<ResourceLocation, List<Item>>();
-        for (var value : tag.getList("entities", 10)) {
-            var entry = (CompoundTag)value; var id = ResourceLocation.tryParse(entry.getString("entity")); if (id == null) continue;
-            var items = new ArrayList<Item>(); for (var raw : entry.getList("items", 8)) {
-                var key = ResourceLocation.tryParse(raw.getAsString());
+        var result = new HashMap<Identifier, List<Item>>();
+        for (var value : tag.getListOrEmpty("entities")) {
+            var entry = (CompoundTag)value; var id = Identifier.tryParse(entry.getStringOr("entity", "")); if (id == null) continue;
+            var items = new ArrayList<Item>(); for (var raw : entry.getListOrEmpty("items")) {
+                var key = raw.asString().map(Identifier::tryParse).orElse(null);
                 items.add(key==null?Items.AIR:BuiltInRegistries.ITEM.getOptional(key).orElse(Items.AIR));
             }
             result.put(id, List.copyOf(items));
         }
         client = Map.copyOf(result);
-        PlantingCatalog.loadClient(tag.getList("planting",Tag.TAG_COMPOUND));
+        PlantingCatalog.loadClient(tag.getListOrEmpty("planting"));
         if (registries != null) PlantingCatalog.indexClient(registries);
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new ClientCatalogUpdated());
     }

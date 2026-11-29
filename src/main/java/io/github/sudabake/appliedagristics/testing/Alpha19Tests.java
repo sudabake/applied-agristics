@@ -5,20 +5,18 @@ import io.github.sudabake.appliedagristics.biology.*;
 import io.github.sudabake.appliedagristics.block.*;
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@PrefixGameTestTemplate(false)
 public final class Alpha19Tests {
-    private static final ResourceLocation COW=ResourceLocation.parse("minecraft:cow");
+    private static final Identifier COW=Identifier.parse("minecraft:cow");
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=100)
+    @AgristicsTest(100)
     public static void shiftClickAccelerationThroughGameMode(GameTestHelper h) {
         var profile = new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "card-test");
         var cookie = net.minecraft.server.network.CommonListenerCookie.createInitial(profile, false);
@@ -30,7 +28,7 @@ public final class Alpha19Tests {
         for (var block : java.util.List.of(Agristics.ME_INFUSION.get(), Agristics.ME_BIO.get())) {
             var pos = new BlockPos(1, 1, 1);
             h.setBlock(pos, block);
-            AEProcessingMachine machine = h.getBlockEntity(pos);
+            AEProcessingMachine machine = h.getBlockEntity(pos, AEProcessingMachine.class);
             var hit = new BlockHitResult(h.absolutePos(pos).getCenter(), Direction.UP, h.absolutePos(pos), false);
             for (var hand : InteractionHand.values()) {
                 player.setItemInHand(hand, appeng.core.definitions.AEItems.SPEED_CARD.stack(3));
@@ -43,14 +41,14 @@ public final class Alpha19Tests {
             player.gameMode.changeGameModeForPlayer(GameType.CREATIVE);
             h.setBlock(pos, Blocks.AIR);
             h.setBlock(pos, block);
-            machine = h.getBlockEntity(pos);
+            machine = h.getBlockEntity(pos, AEProcessingMachine.class);
             player.setItemInHand(InteractionHand.MAIN_HAND, appeng.core.definitions.AEItems.SPEED_CARD.stack());
             player.gameMode.useItemOn(player, h.getLevel(), player.getMainHandItem(), InteractionHand.MAIN_HAND, hit);
             h.assertTrue(machine.accelerationCards() == 1 && player.getMainHandItem().getCount() == 1, "Creative inserts one card without consuming the held card");
             var denied = new net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock(player, InteractionHand.MAIN_HAND, h.absolutePos(pos), hit);
-            denied.setUseBlock(net.neoforged.neoforge.common.util.TriState.FALSE);
+            denied.setUseBlock(net.minecraft.util.TriState.FALSE);
             MachineBlock.allowAccelerationInteraction(denied);
-            h.assertTrue(denied.getUseBlock() == net.neoforged.neoforge.common.util.TriState.FALSE, "An explicitly denied block interaction stays denied");
+            h.assertTrue(denied.getUseBlock() == net.minecraft.util.TriState.FALSE, "An explicitly denied block interaction stays denied");
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
             var unrelated = new net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock(player, InteractionHand.MAIN_HAND, h.absolutePos(pos), hit);
             net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(unrelated);
@@ -62,9 +60,9 @@ public final class Alpha19Tests {
     }
 
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=100)
+    @AgristicsTest(100)
     public static void altarCardsAndNoChannel(GameTestHelper h) {
-        var pos=new BlockPos(1,1,1);h.setBlock(pos,Agristics.ME_INFUSION.get());MEInfusionAltar altar=h.getBlockEntity(pos);altar.ensureNode();
+        var pos=new BlockPos(1,1,1);h.setBlock(pos,Agristics.ME_INFUSION.get());MEInfusionAltar altar = h.getBlockEntity(pos, MEInfusionAltar.class);altar.ensureNode();
         h.assertTrue(!altar.getMainNode().getNode().hasFlag(appeng.api.networking.GridFlags.REQUIRE_CHANNEL),"ME infusion altar does not consume a channel");
         var player=h.makeMockPlayer(GameType.SURVIVAL);var cards=appeng.core.definitions.AEItems.SPEED_CARD.stack(6);player.setItemInHand(InteractionHand.MAIN_HAND,cards);
         var hit=new BlockHitResult(h.absolutePos(pos).getCenter(),Direction.UP,h.absolutePos(pos),false);

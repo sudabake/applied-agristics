@@ -7,15 +7,9 @@
     "H"
   ],
   "key": {
-    "H": {
-      "item": "minecraft:hopper"
-    },
-    "F": {
-      "item": "appliedagristics:planter_frame"
-    },
-    "C": {
-      "item": "minecraft:chest"
-    }
+    "H": "minecraft:hopper",
+    "F": "appliedagristics:planter_frame",
+    "C": "minecraft:chest"
   },
   "result": {
     "id": "appliedagristics:planter_output_port",

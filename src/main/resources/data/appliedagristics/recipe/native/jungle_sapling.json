@@ -1,8 +1,6 @@
 {
   "type": "appliedagristics:planting",
-  "seed": {
-    "item": "minecraft:jungle_sapling"
-  },
+  "seed": "minecraft:jungle_sapling",
   "outputs": [
     {
       "id": "minecraft:jungle_log",

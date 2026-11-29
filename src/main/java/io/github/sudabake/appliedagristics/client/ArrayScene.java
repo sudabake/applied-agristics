@@ -1,21 +1,24 @@
 package io.github.sudabake.appliedagristics.client;
+import guideme.layout.LayoutContext;
+import guideme.layout.MinecraftFontMetrics;
+import guideme.render.SimpleRenderContext;
+import guideme.extensions.ExtensionCollection;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import guideme.color.LightDarkMode;
 import guideme.document.LytRect;
 import guideme.scene.*;
 import guideme.scene.level.GuidebookLevel;
 import io.github.sudabake.appliedagristics.Agristics;
 import io.github.sudabake.appliedagristics.multiblock.PlanterLayout;
-import java.util.Collections;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
 
 /** Uses GuideME's existing fake-world renderer, as in ExtendedAE's world display. */
 public final class ArrayScene {
   private GuidebookScene scene;
+  private LytGuidebookScene preview;
   private int layer = -1;
   private float yaw = 135, pitch = 25;
   private boolean cameraDirty = true;
@@ -60,7 +63,7 @@ public final class ArrayScene {
     };
   }
 
-  public void draw(GuiGraphics g, int x, int y, int width, int height) {
+  public void draw(GuiGraphicsExtractor g, int x, int y, int width, int height) {
     var mc = Minecraft.getInstance();
     if (mc.level == null) return;
     if (scene == null) {
@@ -76,6 +79,9 @@ public final class ArrayScene {
                   2);
       scene = new GuidebookScene(world, new CameraSettings());
       scene.getCameraSettings().setRotationCenter(scene.getWorldCenter());
+      scene.setHeight(height);
+      preview = new LytGuidebookScene(ExtensionCollection.empty());
+      preview.setFullWidth(true);
       cameraDirty = true;
       fitCamera = true;
     }
@@ -94,27 +100,14 @@ public final class ArrayScene {
         fitCamera = false;
       }
       scene.centerScene();
+      if (fitCamera || viewportWidth != width || viewportHeight != height || preview.getScene() == null) {
+        preview.setScene(scene);
+        preview.layout(new LayoutContext(new MinecraftFontMetrics(mc.font)), x, y, width);
+      }
       viewportWidth = width;
       viewportHeight = height;
       cameraDirty = false;
     }
-    g.flush();
-    var viewport = bounds.transform(g.pose().last().pose());
-    var window = mc.getWindow();
-    RenderSystem.viewport(
-        (int) (viewport.x() * window.getGuiScale()),
-        (int) (window.getHeight() - viewport.bottom() * window.getGuiScale()),
-        (int) (viewport.width() * window.getGuiScale()),
-        (int) (viewport.height() * window.getGuiScale()));
-    // GuiGraphics scissor coordinates are absolute; JEI translates the pose before drawing a
-    // recipe.
-    g.enableScissor(viewport.x(), viewport.y(), viewport.right(), viewport.bottom());
-    try {
-      GuidebookLevelRenderer.getInstance()
-          .render(scene.getLevel(), camera, Collections.emptyList(), LightDarkMode.DARK_MODE);
-    } finally {
-      g.disableScissor();
-      RenderSystem.viewport(0, 0, window.getWidth(), window.getHeight());
-    }
+    preview.render(new SimpleRenderContext(bounds, g, LightDarkMode.DARK_MODE));
   }
 }

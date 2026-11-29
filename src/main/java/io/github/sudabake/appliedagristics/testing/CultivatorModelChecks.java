@@ -6,14 +6,12 @@ import java.io.IOException;
 import javax.imageio.ImageIO;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
-import net.neoforged.neoforge.client.model.data.ModelData;
 
 /** Isolated preview pack only. This class is excluded from the distributed JAR. */
 public final class CultivatorModelChecks {
@@ -27,18 +25,24 @@ public final class CultivatorModelChecks {
     private static void checkLayers(Minecraft mc) {
         var state=mc.level.getBlockState(POSITION);
         if(!state.is(Agristics.ME_BIO.get())) throw new IllegalStateException("Preview machine did not load");
-        var model=mc.getBlockRenderer().getBlockModel(state);
-        var random=RandomSource.create(12);
-        var types=model.getRenderTypes(state,random,ModelData.EMPTY);
-        int opaque=model.getQuads(state,null,random,ModelData.EMPTY,RenderType.solid()).size();
-        int transparent=model.getQuads(state,null,random,ModelData.EMPTY,RenderType.translucent()).size();
-        if(!types.contains(RenderType.solid()) || !types.contains(RenderType.translucent())
-                || opaque<=180 || transparent!=30)
-            throw new IllegalStateException("Unexpected material passes: opaque="+opaque+" transparent="+transparent);
-        var item=mc.getItemRenderer().getModel(new ItemStack(Agristics.ME_BIO.get()),mc.level,mc.player,0);
-        if(item.getRenderPasses(new ItemStack(Agristics.ME_BIO.get()),false).size()!=3)
-            throw new IllegalStateException("Inventory model did not preserve three rendering passes");
-        com.mojang.logging.LogUtils.getLogger().info("CULTIVATOR_LAYERS_PASSED opaqueQuads={} transparentQuads={} itemPasses=3",opaque,transparent);
+        if (!validLayers(mc, state)) throw new IllegalStateException("Unexpected cultivator geometry or item passes");
+        com.mojang.logging.LogUtils.getLogger().info("CULTIVATOR_LAYERS_PASSED opaque=true transparent=true threeItemPasses=true");
+    }
+
+    static boolean validLayers(Minecraft mc, net.minecraft.world.level.block.state.BlockState state) {
+        var quads = ClientTestSupport.blockQuads(mc, state, null);
+        long opaque = quads.stream().filter(quad -> quad.materialInfo().layer()
+                == net.minecraft.client.renderer.chunk.ChunkSectionLayer.SOLID).count();
+        long transparent = quads.stream().filter(quad -> quad.materialInfo().layer()
+                == net.minecraft.client.renderer.chunk.ChunkSectionLayer.TRANSLUCENT).count();
+        int itemPasses = ClientTestSupport.itemLayerCount(mc, new ItemStack(Agristics.ME_BIO.get()));
+        long cells = quads.stream().filter(quad -> quad.materialInfo().sprite().contents().name().getPath().equals("block/me_bio_cells")
+                && quad.materialInfo().layer() == net.minecraft.client.renderer.chunk.ChunkSectionLayer.SOLID).count();
+        boolean missing = quads.stream().anyMatch(quad -> quad.materialInfo().sprite().contents().name().getPath().contains("missing"));
+        com.mojang.logging.LogUtils.getLogger().info(
+                "CULTIVATOR_GEOMETRY opaque={} solidCells={} transparent={} itemPasses={} missing={}",
+                opaque, cells, transparent, itemPasses, missing);
+        return opaque > 180 && cells > 0 && transparent == 30 && itemPasses == 3 && !missing;
     }
 
     public static boolean tick(Minecraft mc) {
@@ -55,10 +59,10 @@ public final class CultivatorModelChecks {
                         for(int y=-1;y<=4;y++) level.setBlockAndUpdate(POSITION.offset(x,y,z),Blocks.AIR.defaultBlockState());
                     }
                     level.setBlockAndUpdate(POSITION,PlanterOrientation.withFacing(Agristics.ME_BIO.get().defaultBlockState(),Direction.SOUTH));
-                    level.setDayTime(6000);level.setWeatherParameters(6000,0,false,false);
+                    ClientTestSupport.setPreviewWeather(level);
                     var player=mc.getSingleplayerServer().getPlayerList().getPlayer(mc.player.getUUID());
                     player.setGameMode(GameType.CREATIVE);player.getAbilities().flying=true;player.onUpdateAbilities();
-                    player.teleportTo(level,80.5,109.7,83,java.util.Set.of(),180,14);
+                    player.teleportTo(level, 80.5, 109.7, 83, java.util.Set.of(), 180, 14, false);
                 });
             }
             if(ticks==50) checkLayers(mc);
@@ -67,13 +71,12 @@ public final class CultivatorModelChecks {
                     double angle=view*Math.PI/4;
                     mc.getSingleplayerServer().execute(()-> {
                         var player=mc.getSingleplayerServer().getPlayerList().getPlayer(mc.player.getUUID());
-                        player.teleportTo(player.serverLevel(),80.5+Math.sin(angle)*2.4,109.7,
-                                80.5+Math.cos(angle)*2.4,java.util.Set.of(),(float)(180-Math.toDegrees(angle)),14);
+                        player.teleportTo(player.level(), 80.5+Math.sin(angle)*2.4, 109.7, 80.5+Math.cos(angle)*2.4, java.util.Set.of(), (float)(180-Math.toDegrees(angle)), 14, false);
                     });
                 }
                 if(ticks==72+view*20) {
                     String filename="cultivator-view-"+view+".png";
-                    Screenshot.grab(mc.gameDirectory,filename,mc.getMainRenderTarget(),message-> {
+                    Screenshot.grab(mc.gameDirectory, filename, mc.getMainRenderTarget(), 1, message-> {
                         int green=0;
                         try {
                             var picture=ImageIO.read(new java.io.File(mc.gameDirectory,"screenshots/"+filename));

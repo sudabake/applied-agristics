@@ -9,20 +9,18 @@ import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.*;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@PrefixGameTestTemplate(false)
 public final class NextPhaseTests {
-    private static final ResourceLocation COW=ResourceLocation.parse("minecraft:cow");
+    private static final Identifier COW=Identifier.parse("minecraft:cow");
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void realPortPlacementUsesPlayerView(GameTestHelper h) {
         var player=h.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE);
         var placed=new ArrayList<BlockPos>();
@@ -54,24 +52,24 @@ public final class NextPhaseTests {
         });
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void ordinarySeedsIgnoreConversionAndContinueCollecting(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);f.modules(0,1,true);
         var seed=AEItemKey.of(new ItemStack(Items.WHEAT_SEEDS));var product=AEItemKey.of(new ItemStack(Items.WHEAT));f.seeds().add(seed,1);
         h.runAtTickTime(100,()-> {
-            var manager=h.getLevel().getRecipeManager();var originals=new ArrayList<>(manager.getRecipes());var recipes=new ArrayList<RecipeHolder<?>>(originals);
-            recipes.add(new RecipeHolder<>(ResourceLocation.parse("appliedagristics:test/ordinary_conversion"),new PlantingRecipe(Ingredient.of(Items.WHEAT_SEEDS),Ingredient.of(Blocks.DIRT),List.of(new ItemStack(Items.WHEAT,2),new ItemStack(Items.WHEAT_SEEDS,3)),Blocks.WHEAT.defaultBlockState(),false,200,true)));
-            manager.replaceRecipes(recipes);CropSources.invalidate();
+            var manager=h.getLevel().getServer().getRecipeManager();var originals=new ArrayList<>(manager.getRecipes());var recipes=new ArrayList<RecipeHolder<?>>(originals);
+            recipes.add(new RecipeHolder<>(TestSupport.recipeKey(Identifier.parse("appliedagristics:test/ordinary_conversion")), new PlantingRecipe(Ingredient.of(Items.WHEAT_SEEDS),Ingredient.of(Blocks.DIRT),List.of(new ItemStack(Items.WHEAT,2),new ItemStack(Items.WHEAT_SEEDS,3)),Blocks.WHEAT.defaultBlockState(),false,200,true)));
+            TestSupport.replaceRecipes(manager, recipes);CropSources.invalidate();
             try {
                 var a=f.controller();var id=Cultivations.id(seed.toStack(1),h.getLevel());a.configure(id,true,-1);var task=a.tasks.get(id);
                 task.progress=200;a.step();h.assertTrue(f.seeds().count(seed)==4 && f.producedCount(product)==2,"Ordinary seeds and produce stay separate with conversion installed");
                 f.seeds().add(seed,10);task.progress=400;a.step();
                 h.assertTrue(f.seeds().count(seed)==20 && f.producedCount(product)==6,"All surplus ordinary seeds keep collecting after parallel is full");h.succeed();
-            } finally { manager.replaceRecipes(originals);CropSources.invalidate(); }
+            } finally { TestSupport.replaceRecipes(manager, originals);CropSources.invalidate(); }
         });
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void biologicalGroundHarvestAndSeedTag(GameTestHelper h) {
         var pos=h.absolutePos(new BlockPos(1,2,1));h.getLevel().setBlockAndUpdate(pos.below(),Blocks.FARMLAND.defaultBlockState());
         h.getLevel().setBlockAndUpdate(pos,Agristics.BIO_CROP.get().defaultBlockState().setValue(BlockStateProperties.AGE_7,7));
@@ -86,13 +84,13 @@ public final class NextPhaseTests {
             drops=Block.getDrops(state.setValue(BlockStateProperties.AGE_7,0),h.getLevel(),pos,plant);
             h.assertTrue(count(drops,Agristics.BIO_ESSENCE.get())==0 && count(drops,Agristics.BIO_SEED.get())==1,"Immature plants never grant essence or bonus seeds");
             var seed=BioData.withIdentity(Agristics.BIO_SEED.get(),COW);
-            h.assertTrue(seed.is(TagKey.create(Registries.ITEM,ResourceLocation.parse("c:seeds"))),"Biological seed belongs to the common seed tag");
+            h.assertTrue(seed.is(TagKey.create(Registries.ITEM,Identifier.parse("c:seeds"))),"Biological seed belongs to the common seed tag");
             h.assertTrue(plant.identity().equals(COW),"Harvest inspection does not alter stored species");h.succeed();
         } finally { Balance.FALLBACK_SEED_CHANCE.set(old); }
     }
     private static int count(List<ItemStack> drops,Item item) { return drops.stream().filter(s->s.is(item)).mapToInt(ItemStack::getCount).sum(); }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void productionMatrixUsesOccupiedSeedsAndRetainedWork(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         var seed=AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(),COW));var output=AEItemKey.of(BioData.withIdentity(Agristics.BIO_ESSENCE.get(),COW));f.seeds().add(seed,256);
@@ -114,7 +112,7 @@ public final class NextPhaseTests {
         });
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void outputPortBudgetRemainsSixtyFourHarvestsPerStep(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),false);f.modules(4,4,false);
         var stack=BioData.withIdentity(Agristics.BIO_SEED.get(),COW);for(int slot=0;slot<4;slot++) f.input().items.setStackInSlot(slot,stack.copyWithCount(64));
@@ -133,7 +131,7 @@ public final class NextPhaseTests {
         });
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void portDirectionsRetainOldHorizontalValues(GameTestHelper h) {
         for(var block:List.of(Agristics.NETWORK_ACCESS.get(),Agristics.INPUT_PORT.get(),Agristics.OUTPUT_PORT.get())) {
             var state=block.defaultBlockState();h.assertTrue(PlanterOrientation.property(state).getPossibleValues().size()==6,"Only directional ports expand to six faces");
@@ -149,33 +147,33 @@ public final class NextPhaseTests {
         h.assertTrue(PlanterOrientation.property(Agristics.SEEDS.get().defaultBlockState()).getPossibleValues().size()==4,"ME seed storage stays horizontal");h.succeed();
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void topOutputFaceMatchesRealExtractionSide(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);var pos=f.controller().getBlockPos().offset(0,2,1);
         h.getLevel().setBlockAndUpdate(pos,PlanterOrientation.withFacing(Agristics.OUTPUT_PORT.get().defaultBlockState(),Direction.UP));f.controller().structure.refresh();
         var port=(ItemPort)h.getLevel().getBlockEntity(pos);port.items.setStackInSlot(0,new ItemStack(Items.WHEAT,4));
         h.assertTrue(port.outputFace()==Direction.UP && PlanterOrientation.front(port.getBlockState())==Direction.UP,"Top port exposes the same side in its model and I/O");
-        h.assertTrue(port.automation(Direction.UP).extractItem(0,1,true).getCount()==1 && port.automation(Direction.DOWN).extractItem(0,1,true).getCount()==1,"Pipes can extract from all faces while the front controls automatic pushing");h.succeed();
+        h.assertTrue(TestSupport.extract(port.automation(Direction.UP), 0,1,true).getCount()==1 && TestSupport.extract(port.automation(Direction.DOWN), 0,1,true).getCount()==1,"Pipes can extract from all faces while the front controls automatic pushing");h.succeed();
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void onlineRowsDoNotRetainOfflineStatus(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);var seed=AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(),COW));f.seeds().add(seed,1);
         h.runAtTickTime(100,()-> {
             var a=f.controller();var id=Cultivations.id(seed.toStack(1),h.getLevel());var task=new NetworkPlanter.Task();task.status="offline";a.tasks.put(id,task);
-            var row=a.snapshot(0,"").getList("rows",10).getCompound(0);h.assertTrue(row.getString("status").equals("disabled"),"Disabled crops show disabled despite a stale execution status");
-            task.enabled=true;row=a.snapshot(0,"").getList("rows",10).getCompound(0);
-            h.assertTrue(row.getString("status").equals("waiting") && task.occupied==0 && f.seeds().count(seed)==1 && task.target==-1,"Online waiting status is read-only and never claims seeds");h.succeed();
+            var row=a.snapshot(0,"").getListOrEmpty("rows").getCompoundOrEmpty(0);h.assertTrue(row.getStringOr("status", "").equals("disabled"),"Disabled crops show disabled despite a stale execution status");
+            task.enabled=true;row=a.snapshot(0,"").getListOrEmpty("rows").getCompoundOrEmpty(0);
+            h.assertTrue(row.getStringOr("status", "").equals("waiting") && task.occupied==0 && f.seeds().count(seed)==1 && task.target==-1,"Online waiting status is read-only and never claims seeds");h.succeed();
         });
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void jdteRetainsSpeciesAndOnlyOutputsNetSeeds(GameTestHelper h) {
         if(!net.neoforged.fml.ModList.get().isLoaded("jdte")) { h.succeed();return; }
         double old=Balance.FALLBACK_SEED_CHANCE.get();
         try {
             var resolver=Class.forName("com.jdte.common.recipes.GreenhouseCropResolver");
-            for(var id:List.of(COW,ResourceLocation.parse("minecraft:chicken"))) {
+            for(var id:List.of(COW,Identifier.parse("minecraft:chicken"))) {
                 var seed=BioData.withIdentity(Agristics.BIO_SEED.get(),id);var definition=resolver.getMethod("findGeneric",ItemStack.class).invoke(null,seed);
                 var generate=definition.getClass().getMethod("generateHarvest",net.minecraft.server.level.ServerLevel.class,BlockPos.class,ItemStack.class);
                 Balance.FALLBACK_SEED_CHANCE.set(0.0);

@@ -124,7 +124,6 @@
   "status.appliedagristics.too_many_parallel_modules": "并行模块最多四块",
   "key.appliedagristics.structure": "阵列结构用途（世界中）",
   "key.appliedagristics.guide": "阵列说明（世界中）",
-  "key.categories.appliedagristics": "Applied Agristics",
   "jei.appliedagristics.structure": "农业阵列结构",
   "jei.appliedagristics.rotate": "旋转",
   "jei.appliedagristics.all_layers": "全部层",
@@ -217,5 +216,6 @@
   "tooltip.appliedagristics.me_bio_cultivator.detail.0": "放入已采样棉签、营养试剂和空白生物种子",
   "tooltip.appliedagristics.me_bio_cultivator.detail.1": "连接 AE 网络，支持四张独立加速卡与加工样板",
   "gui.appliedagristics.full_load_power": "理论满负荷：%s AE/t（忽略批次限制）",
-  "jei.appliedagristics.possible_product": "可能产物／种植材料，图标数量不代表每轮产量或保底掉落"
+  "jei.appliedagristics.possible_product": "可能产物／种植材料，图标数量不代表每轮产量或保底掉落",
+  "key.category.appliedagristics.main": "Applied Agristics"
 }

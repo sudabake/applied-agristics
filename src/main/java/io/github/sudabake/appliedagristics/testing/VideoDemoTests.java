@@ -8,25 +8,21 @@ import io.github.sudabake.appliedagristics.logic.CropSources;
 import io.github.sudabake.appliedagristics.logic.PlantingRecipe;
 import io.github.sudabake.appliedagristics.menu.MachineMenu;
 import net.minecraft.core.BlockPos;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /** Real menu clicks and deterministic harvests for the video-demo regressions. */
-@PrefixGameTestTemplate(false)
 public final class VideoDemoTests {
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void machineMenusKeepSlotOrderAndPlayerInventory(GameTestHelper h) {
         var blocks=java.util.List.of(Agristics.EARLY.get(),Agristics.ME_BIO.get(),Agristics.ME_INFUSION.get(),
             Agristics.INPUT_PORT.get(),Agristics.OUTPUT_PORT.get(),Agristics.SEEDS.get(),Agristics.NETWORK.get(),Agristics.ESSENCE_VAULT.get());
@@ -37,7 +33,7 @@ public final class VideoDemoTests {
         var pos=new BlockPos(1,1,1);
         for(int i=0;i<blocks.size();i++) {
             h.setBlock(pos,blocks.get(i));
-            io.github.sudabake.appliedagristics.block.MachineEntity machine=h.getBlockEntity(pos);
+            io.github.sudabake.appliedagristics.block.MachineEntity machine = h.getBlockEntity(pos, io.github.sudabake.appliedagristics.block.MachineEntity.class);
             var menu=new MachineMenu(1,player.getInventory(),machine);
             h.assertTrue(menu.slots.size()==counts[i]+36,"Machine and player slot counts stay compatible: "+i);
             for(int slot=0;slot<counts[i];slot++)
@@ -52,11 +48,11 @@ public final class VideoDemoTests {
         h.succeed();
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void shiftClickNeverMergesIntoPlanterOutputs(GameTestHelper h) {
         var pos=new BlockPos(1,1,1);
         h.setBlock(pos,Agristics.EARLY.get());
-        EarlyPlanter planter=h.getBlockEntity(pos);
+        EarlyPlanter planter = h.getBlockEntity(pos, EarlyPlanter.class);
         var player=h.makeMockPlayer(GameType.SURVIVAL);
         var menu=new MachineMenu(1,player.getInventory(),planter);
         planter.items.setStackInSlot(2,new ItemStack(Items.WHEAT_SEEDS,5));
@@ -72,7 +68,7 @@ public final class VideoDemoTests {
         h.succeed();
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void manualSeedRemovalPausesButPipeProbesDoNot(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),false);
         var seed=AEItemKey.of(new ItemStack(Items.WHEAT_SEEDS));
@@ -83,18 +79,18 @@ public final class VideoDemoTests {
             controller.configure(id,true,1234); controller.step();
             var task=controller.tasks.get(id);
             h.assertTrue(task.occupied==1,"Ordinary storage has a live seed reservation");
-            f.input().automation(null).extractItem(0,64,true);
+            TestSupport.extract(f.input().automation(null), 0,64,true);
             h.assertTrue(task.enabled && task.occupied==1,"Simulated pipe extraction never pauses production");
             var player=h.makeMockPlayer(GameType.SURVIVAL);
             var menu=new MachineMenu(1,player.getInventory(),f.input());
-            menu.clicked(0,1,ClickType.PICKUP,player);
+            menu.clicked(0,1,net.minecraft.world.inventory.ContainerInput.PICKUP,player);
             h.assertTrue(!task.enabled && task.occupied==0 && task.target==1234 && menu.getCarried().getCount()==4
                 && f.input().count(seed)==4,"Right-click takes half and disables the crop while preserving its target");
             controller.step();
             h.assertTrue(!task.enabled && task.occupied==0,"Remaining seeds do not restart the crop");
             menu.setCarried(ItemStack.EMPTY);
             controller.configure(id,true,1234); controller.step();
-            menu.clicked(0,0,ClickType.SWAP,player);
+            menu.clicked(0,0,net.minecraft.world.inventory.ContainerInput.SWAP,player);
             h.assertTrue(!task.enabled && task.occupied==0 && f.input().count(seed)==0
                 && player.getInventory().getItem(0).getCount()==4,"Hotbar removal also releases the reservation exactly once");
             f.input().add(seed,8);
@@ -105,7 +101,7 @@ public final class VideoDemoTests {
         });
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void failedShiftRemovalKeepsCropEnabled(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),false);
         var seed=AEItemKey.of(new ItemStack(Items.WHEAT_SEEDS));f.input().add(seed,8);
@@ -121,10 +117,10 @@ public final class VideoDemoTests {
         });
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void outputOnlyArrayEmitsNewSeeds(GameTestHelper h) { harvestToPort(h,false); }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void meSeedBankWithoutVaultCollectsNewSeeds(GameTestHelper h) { harvestToPort(h,true); }
 
     private static void harvestToPort(GameTestHelper h,boolean meSeeds) {
@@ -137,14 +133,14 @@ public final class VideoDemoTests {
         var product=AEItemKey.of(new ItemStack(Items.DIAMOND));
         var bank=meSeeds ? (io.github.sudabake.appliedagristics.multiblock.SeedBank)f.seeds() : f.input();
         h.runAtTickTime(100,()->{
-            var manager=h.getLevel().getRecipeManager();
+            var manager=h.getLevel().getServer().getRecipeManager();
             var originals=new ArrayList<>(manager.getRecipes());
             var recipes=new ArrayList<RecipeHolder<?>>(originals);
             var recipe=new PlantingRecipe(Ingredient.of(Items.APPLE),Ingredient.of(Blocks.DIRT),
                 List.of(new ItemStack(Items.DIAMOND,2),new ItemStack(Items.APPLE,3)),Blocks.WHEAT.defaultBlockState(),false,200,true);
-            recipes.add(new RecipeHolder<>(ResourceLocation.fromNamespaceAndPath(Agristics.ID,"test/demo_output"),recipe));
+            recipes.add(new RecipeHolder<>(TestSupport.recipeKey(Identifier.fromNamespaceAndPath(Agristics.ID,"test/demo_output")), recipe));
             try {
-                manager.replaceRecipes(recipes);CropSources.invalidate();
+                TestSupport.replaceRecipes(manager, recipes);CropSources.invalidate();
                 bank.add(seed,1);
                 var controller=f.controller();var id=Cultivations.id(seed.toStack(1),h.getLevel());
                 controller.configure(id,true,-1);controller.tasks.get(id).progress=200;controller.step();
@@ -159,7 +155,7 @@ public final class VideoDemoTests {
                 controller.configure(id,false,-1);controller.step();
                 h.assertTrue(f.output().count(seed)==(meSeeds?0:3) && bank.count(seed)==(meSeeds?7:1),"Unblocking drains only pending seeds, including after disabling");
                 h.succeed();
-            } finally {manager.replaceRecipes(originals);CropSources.invalidate();}
+            } finally {TestSupport.replaceRecipes(manager, originals);CropSources.invalidate();}
         });
     }
 }

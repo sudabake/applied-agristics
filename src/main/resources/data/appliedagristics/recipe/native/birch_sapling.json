@@ -1,8 +1,6 @@
 {
   "type": "appliedagristics:planting",
-  "seed": {
-    "item": "minecraft:birch_sapling"
-  },
+  "seed": "minecraft:birch_sapling",
   "outputs": [
     {
       "id": "minecraft:birch_log",

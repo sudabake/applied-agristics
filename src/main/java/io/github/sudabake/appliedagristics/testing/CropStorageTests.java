@@ -1,5 +1,7 @@
 package io.github.sudabake.appliedagristics.testing;
 
+import io.github.sudabake.appliedagristics.registry.StackTags;
+
 import appeng.api.config.Actionable;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
@@ -9,16 +11,14 @@ import io.github.sudabake.appliedagristics.logic.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.*;
 import net.minecraft.world.level.block.*;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.util.*;
 
-@PrefixGameTestTemplate(false)
 public final class CropStorageTests {
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void finiteVaultOverflowsToMeThenOutputPorts(GameTestHelper h) {
         var fixture=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         h.runAtTickTime(100,()->{
@@ -30,7 +30,7 @@ public final class CropStorageTests {
                 var source=IActionSource.ofMachine(fixture.controller());
                 var outputs=fixture.controller().structure.outputs();
                 fixture.vault().storeProduced(wheat,4,false);
-                fixture.vault().loadWithComponents(fixture.vault().saveWithFullMetadata(h.getLevel().registryAccess()),h.getLevel().registryAccess());
+                fixture.vault().loadWithComponents(TestSupport.input(fixture.vault().saveWithFullMetadata(h.getLevel().registryAccess()), h.getLevel().registryAccess()));
                 h.assertTrue(fixture.vault().storeProduced(potato,3,true)==1,"The cap counts all product types after reloading");
                 h.assertTrue(outputs.insert(potato,3,Actionable.MODULATE,source)==3 && fixture.output().count(potato)==2,
                         "Without a disk, overflow goes to the output port");
@@ -52,7 +52,7 @@ public final class CropStorageTests {
             }
         });
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void cachedOutputOrderTracksPriorityChangesAndLoad(GameTestHelper h) {
         var fixture=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         var secondPos=fixture.controller().getBlockPos().west().above(2);
@@ -70,7 +70,7 @@ public final class CropStorageTests {
             output.insert(key,3,Actionable.MODULATE,source);
             var saved=fixture.vault().saveWithFullMetadata(h.getLevel().registryAccess());
             saved.putInt("priority",-1);
-            fixture.vault().loadWithComponents(saved,h.getLevel().registryAccess());
+            fixture.vault().loadWithComponents(TestSupport.input(saved, h.getLevel().registryAccess()));
             output.insert(key,7,Actionable.MODULATE,source);
             var firstCounts=new appeng.api.stacks.KeyCounter();
             var secondCounts=new appeng.api.stacks.KeyCounter();
@@ -82,13 +82,13 @@ public final class CropStorageTests {
         });
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void ordinarySeedsWithOutput(GameTestHelper h) { routing(h,false,false); }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void ordinarySeedsWithCropStorage(GameTestHelper h) { routing(h,false,true); }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void meSeedsWithOutput(GameTestHelper h) { routing(h,true,false); }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void meSeedsWithCropStorage(GameTestHelper h) { routing(h,true,true); }
 
     private static PlanterFixture install(GameTestHelper h,boolean meSeeds,boolean cropStorage) {
@@ -98,12 +98,11 @@ public final class CropStorageTests {
         f.controller().structure.refresh();f.access().ensureNode();return f;
     }
     private static void withRecipe(GameTestHelper h,List<ItemStack> outputs,Runnable check) {
-        var manager=h.getLevel().getRecipeManager();var original=new ArrayList<>(manager.getRecipes());
+        var manager=h.getLevel().getServer().getRecipeManager();var original=new ArrayList<>(manager.getRecipes());
         var recipes=new ArrayList<RecipeHolder<?>>(original);
-        recipes.add(new RecipeHolder<>(ResourceLocation.fromNamespaceAndPath(Agristics.ID,"test/crop_storage"),
-            new PlantingRecipe(Ingredient.of(Items.COOKIE),Ingredient.of(Blocks.DIRT),outputs,Blocks.WHEAT.defaultBlockState(),false,200,true)));
-        try{manager.replaceRecipes(recipes);CropSources.invalidate();check.run();}
-        finally{manager.replaceRecipes(original);CropSources.invalidate();}
+        recipes.add(new RecipeHolder<>(TestSupport.recipeKey(Identifier.fromNamespaceAndPath(Agristics.ID,"test/crop_storage")), new PlantingRecipe(Ingredient.of(Items.COOKIE),Ingredient.of(Blocks.DIRT),outputs,Blocks.WHEAT.defaultBlockState(),false,200,true)));
+        try{TestSupport.replaceRecipes(manager, recipes);CropSources.invalidate();check.run();}
+        finally{TestSupport.replaceRecipes(manager, original);CropSources.invalidate();}
     }
     private static void routing(GameTestHelper h,boolean meSeeds,boolean cropStorage) {
         var f=install(h,meSeeds,cropStorage);
@@ -121,7 +120,7 @@ public final class CropStorageTests {
         }));
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void edibleSeedsOnlyFillNeededParallel(GameTestHelper h) {
         var f=install(h,true,true);f.modules(0,1,false);
         h.runAtTickTime(100,()->withRecipe(h,List.of(new ItemStack(Items.COOKIE,3)),()->{
@@ -135,37 +134,37 @@ public final class CropStorageTests {
         }));
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void cropStorageItemKeepsAllCountsAndPriority(GameTestHelper h) {
-        var pos=new BlockPos(1,1,1);h.setBlock(pos,Agristics.ESSENCE_VAULT.get());EssenceVault vault=h.getBlockEntity(pos);
+        var pos=new BlockPos(1,1,1);h.setBlock(pos,Agristics.ESSENCE_VAULT.get());EssenceVault vault = h.getBlockEntity(pos, EssenceVault.class);
         var essence=AEItemKey.of(new ItemStack(Crops.all().getFirst().getEssenceItem()));var wheat=AEItemKey.of(new ItemStack(Items.WHEAT));
         var old=new CompoundTag();var entries=new ListTag();var entry=new CompoundTag();
-        entry.put("key",essence.toTag(h.getLevel().registryAccess()));entry.putLong("count",10_000_000_000L);entries.add(entry);
-        old.put("essences",entries);old.putInt("priority",37);vault.loadWithComponents(old,h.getLevel().registryAccess());
+        entry.put("key",StackTags.key(essence, h.getLevel().registryAccess()));entry.putLong("count",10_000_000_000L);entries.add(entry);
+        old.put("essences",entries);old.putInt("priority",37);vault.loadWithComponents(TestSupport.input(old, h.getLevel().registryAccess()));
         h.assertTrue(vault.storeProduced(wheat,11,false)==11,"Crop storage accepts essence and ordinary crops");
         var player=h.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
         var drop=Block.getDrops(vault.getBlockState(),h.getLevel(),vault.getBlockPos(),vault,player,ItemStack.EMPTY).getFirst();
         var next=new BlockPos(2,1,1);h.setBlock(next,Agristics.ESSENCE_VAULT.get());var absolute=h.absolutePos(next);
         h.assertTrue(BlockItem.updateCustomBlockEntityTag(h.getLevel(),player,absolute,drop),"Portable crop storage restores its inventory");
-        EssenceVault restored=h.getBlockEntity(next);var counter=new appeng.api.stacks.KeyCounter();restored.mountInventories((storage,priority)->storage.getAvailableStacks(counter));
+        EssenceVault restored = h.getBlockEntity(next, EssenceVault.class);var counter=new appeng.api.stacks.KeyCounter();restored.mountInventories((storage,priority)->storage.getAvailableStacks(counter));
         h.assertTrue(counter.get(essence)==10_000_000_000L && counter.get(wheat)==11 && restored.getPriority()==37,"All crop counts and priority survive dismantling and replacing");
-        h.assertTrue(restored.saveWithFullMetadata(h.getLevel().registryAccess()).getList("essences",10).size()==2,"Current crop storage uses long-count essences entries");h.succeed();
+        h.assertTrue(restored.saveWithFullMetadata(h.getLevel().registryAccess()).getListOrEmpty("essences").size()==2,"Current crop storage uses long-count essences entries");h.succeed();
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void savedPaidBatchesPublishExactlyOnce(GameTestHelper h) {
         var f=install(h,true,true);
         h.runAtTickTime(100,()->{
             var a=f.controller();var wheat=AEItemKey.of(new ItemStack(Items.WHEAT));
             var id=Cultivations.id(new ItemStack(Items.WHEAT_SEEDS),h.getLevel());
             var old=a.saveWithFullMetadata(h.getLevel().registryAccess());
-            var batch=new ListTag();var item=new CompoundTag();item.put("key",wheat.toTag(h.getLevel().registryAccess()));item.putLong("count",5);batch.add(item);
+            var batch=new ListTag();var item=new CompoundTag();item.put("key",StackTags.key(wheat, h.getLevel().registryAccess()));item.putLong("count",5);batch.add(item);
             var tasks=new ListTag();var task=new CompoundTag();task.putString("id",id.toString());task.putBoolean("enabled",false);task.putLong("target",111);task.putDouble("work",123.5);task.put("batch",batch);tasks.add(task);old.put("tasks",tasks);
-            a.loadWithComponents(old,h.getLevel().registryAccess());a.step();
+            a.loadWithComponents(TestSupport.input(old, h.getLevel().registryAccess()));a.step();
             h.assertTrue(f.producedCount(wheat)==5 && a.tasks.get(id).progress==123.5 && a.tasks.get(id).target==111,"Paid output, work and stock target survive reload");
             var saved=a.saveWithFullMetadata(h.getLevel().registryAccess());
             h.assertTrue(!saved.contains("directNetworkOutput") && !a.snapshot(0,"").contains("directNetworkOutput"),"Retired setting is absent from saves and UI snapshots");
-            a.loadWithComponents(saved,h.getLevel().registryAccess());a.step();
+            a.loadWithComponents(TestSupport.input(saved, h.getLevel().registryAccess()));a.step();
             h.assertTrue(f.producedCount(wheat)==5,"Reloading cannot publish the paid batch twice");h.succeed();
         });
     }

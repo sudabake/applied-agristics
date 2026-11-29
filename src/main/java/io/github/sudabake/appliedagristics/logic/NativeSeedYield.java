@@ -26,7 +26,7 @@ public final class NativeSeedYield {
         String key=BuiltInRegistries.ITEM.getKey(seed.getItem())+"/"+plant;
         synchronized(CACHE) {
             return CACHE.computeIfAbsent(level,k->new HashMap<>()).computeIfAbsent(key,k->{
-                var table=level.getServer().reloadableRegistries().getLootTable(plant.getBlock().getLootTable());
+                var table=level.getServer().reloadableRegistries().getLootTable(plant.getBlock().getLootTable().orElseThrow());
                 var json=LootTable.DIRECT_CODEC.encodeStart(level.registryAccess().createSerializationContext(JsonOps.INSTANCE),table).result();
                 if (json.isEmpty()) return true;
                 var matches=new ArrayList<Boolean>();
@@ -48,7 +48,7 @@ public final class NativeSeedYield {
         if (type.equals("minecraft:loot_table") && object.has("value") && object.get("value").isJsonPrimitive()) {
             String id=object.get("value").getAsString();
             if (seen.add(id)) {
-                var key=net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE,net.minecraft.resources.ResourceLocation.parse(id));
+                var key=net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE,net.minecraft.resources.Identifier.parse(id));
                 LootTable.DIRECT_CODEC.encodeStart(level.registryAccess().createSerializationContext(JsonOps.INSTANCE),level.getServer().reloadableRegistries().getLootTable(key)).result()
                     .ifPresent(e->collect(level,e,seed,matches,seen,true));
             }

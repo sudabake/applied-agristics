@@ -14,31 +14,28 @@ import io.netty.handler.codec.EncoderException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.block.Blocks;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /** Regressions from the 2026-10-26 review; only registered in developer test runs. */
-@PrefixGameTestTemplate(false)
 public final class ReviewRegressionTests {
-    @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+    @AgristicsTest(240)
     public static void conversionPreservesCarrotHarvest(GameTestHelper h) {
         nativeEdibleSeed(h, Items.CARROT);
     }
 
-    @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+    @AgristicsTest(240)
     public static void conversionPreservesPotatoHarvest(GameTestHelper h) {
         nativeEdibleSeed(h, Items.POTATO);
     }
@@ -62,7 +59,7 @@ public final class ReviewRegressionTests {
         });
     }
 
-    @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+    @AgristicsTest(240)
     public static void conversionPreservesExactSameKeyRecipe(GameTestHelper h) {
         var fixture = PlanterFixture.install(h.getLevel(), h.absolutePos(new BlockPos(2, 1, 1)), true);
         fixture.modules(0, 1, true);
@@ -89,7 +86,7 @@ public final class ReviewRegressionTests {
         }));
     }
 
-    @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+    @AgristicsTest(240)
     public static void conversionOnlyConsumesNewDifferentKeySeeds(GameTestHelper h) {
         var fixture = PlanterFixture.install(h.getLevel(), h.absolutePos(new BlockPos(2, 1, 1)), true);
         fixture.modules(0, 1, true);
@@ -118,26 +115,26 @@ public final class ReviewRegressionTests {
     }
 
     private static void withRecipe(GameTestHelper h, Item seed, List<ItemStack> outputs, Runnable check) {
-        var manager = h.getLevel().getRecipeManager();
+        var manager = h.getLevel().getServer().getRecipeManager();
         var originals = new ArrayList<>(manager.getRecipes());
         var recipes = new ArrayList<RecipeHolder<?>>(originals);
         var recipe = new PlantingRecipe(Ingredient.of(seed), Ingredient.of(Blocks.DIRT), outputs,
                 Blocks.WHEAT.defaultBlockState(), false, 200, true);
-        recipes.add(new RecipeHolder<>(ResourceLocation.fromNamespaceAndPath(Agristics.ID, "test/review_conversion"), recipe));
+        recipes.add(new RecipeHolder<>(TestSupport.recipeKey(Identifier.fromNamespaceAndPath(Agristics.ID, "test/review_conversion")), recipe));
         try {
-            manager.replaceRecipes(recipes);
+            TestSupport.replaceRecipes(manager, recipes);
             CropSources.invalidate();
             check.run();
         } finally {
-            manager.replaceRecipes(originals);
+            TestSupport.replaceRecipes(manager, originals);
             CropSources.invalidate();
         }
     }
 
-    @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+    @AgristicsTest(240)
     public static void longVariantControlsRoundTripAndKeepSavedIds(GameTestHelper h) {
         var fixture = PlanterFixture.install(h.getLevel(), h.absolutePos(new BlockPos(2, 1, 1)), true);
-        var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse("mysticalagriculture:quartz_enriched_iron_seeds"));
+        var item = BuiltInRegistries.ITEM.getValue(Identifier.parse("mysticalagriculture:quartz_enriched_iron_seeds"));
         h.assertTrue(item != Items.AIR, "Long-named MA seed is registered");
         var seed = new ItemStack(item);
         seed.set(DataComponents.CUSTOM_NAME, Component.literal("Review variety"));
@@ -153,13 +150,13 @@ public final class ReviewRegressionTests {
                                 && decoded.id().equals(id.toString()) && decoded.value() == packet.value()
                                 && ItemStack.isSameItemSameComponents(decoded.seed(), seed),
                         "Actual control codec preserves long identity, action, target and components");
-                controller.configure(ResourceLocation.parse(decoded.id()), action == 1, decoded.value());
+                controller.configure(Identifier.parse(decoded.id()), action == 1, decoded.value());
                 var task = controller.tasks.get(id);
                 h.assertTrue(task != null && task.enabled == (action == 1) && task.target == 123456,
                         "Decoded controls configure the existing variant task");
             }
-            var tasks = controller.saveWithFullMetadata(h.getLevel().registryAccess()).getList("tasks", 10);
-            h.assertTrue(tasks.size() == 1 && tasks.getCompound(0).getString("id").equals(id.toString()),
+            var tasks = controller.saveWithFullMetadata(h.getLevel().registryAccess()).getListOrEmpty("tasks");
+            h.assertTrue(tasks.size() == 1 && tasks.getCompoundOrEmpty(0).getStringOr("id", "").equals(id.toString()),
                     "Save identity remains unchanged rather than truncated or replaced");
             h.succeed();
         });
@@ -177,7 +174,7 @@ public final class ReviewRegressionTests {
         }
     }
 
-    @GameTest(template = "empty", templateNamespace = Agristics.ID)
+    @AgristicsTest
     public static void controlIdBoundsAreSymmetric(GameTestHelper h) {
         for (var id : List.of("", "minecraft:wheat", "test:" + "a".repeat(Messages.Control.MAX_ID_LENGTH - 5))) {
             var packet = new Messages.Control(BlockPos.ZERO, 7, 123L, 4, id, -1, ItemStack.EMPTY);

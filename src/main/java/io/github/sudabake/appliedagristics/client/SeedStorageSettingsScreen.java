@@ -1,4 +1,5 @@
 package io.github.sudabake.appliedagristics.client;
+import appeng.util.Icon;
 
 import appeng.api.config.*;
 import appeng.client.gui.*;
@@ -60,9 +61,9 @@ public final class SeedStorageSettingsScreen extends AESubScreen<MachineMenu, Se
   @Override
   protected void updateBeforeRender() {
     super.updateBeforeRender();
-    autoCollect.setSelected(menu.state.getBoolean("autoCollect"));
+    autoCollect.setSelected(menu.state.getBooleanOr("autoCollect", false));
     for (int i = 0; i < filters.length; i++)
-      filters[i].active = i != menu.state.getInt("collectFilter");
+      filters[i].active = i != menu.state.getIntOr("collectFilter", 0);
     eject.setMessage(
         Component.translatable(
             "gui.appliedagristics." + (confirming ? "eject_confirm" : "eject_seeds")));

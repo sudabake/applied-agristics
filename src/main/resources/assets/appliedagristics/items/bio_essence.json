@@ -1,0 +1,41 @@
+{
+  "model": {
+    "type": "minecraft:select",
+    "property": "minecraft:component",
+    "component": "appliedagristics:bio_identity",
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "appliedagristics:item/bio_essence",
+      "tints": [
+        {
+          "type": "appliedagristics:biological",
+          "layer": 0
+        },
+        {
+          "type": "appliedagristics:biological",
+          "layer": 1
+        },
+        {
+          "type": "appliedagristics:biological",
+          "layer": 2
+        }
+      ]
+    },
+    "cases": [
+      {
+        "when": "minecraft:wither",
+        "model": {
+          "type": "minecraft:model",
+          "model": "appliedagristics:item/bio_wither_essence"
+        }
+      },
+      {
+        "when": "minecraft:ender_dragon",
+        "model": {
+          "type": "minecraft:model",
+          "model": "appliedagristics:item/bio_ender_dragon_essence"
+        }
+      }
+    ]
+  }
+}

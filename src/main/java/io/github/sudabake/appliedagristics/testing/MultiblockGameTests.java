@@ -13,35 +13,32 @@ import net.minecraft.gametest.framework.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /** Opt-in world tests for real inventories, network boundaries and native altar recipes. */
-@PrefixGameTestTemplate(false)
 public final class MultiblockGameTests {
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void formedArrayIgnoresCropGrowthConditions(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         h.runAtTickTime(100,()-> {
             var level=h.getLevel(); var pos=f.controller().getBlockPos();
             var crop=Crops.all().getFirst(); var crux=crop.getCruxBlock();
             var biomes=new java.util.HashSet<>(crop.getRequiredBiomes());
-            var manager=level.getRecipeManager(); var original=new java.util.ArrayList<>(manager.getRecipes());
+            var manager=level.getServer().getRecipeManager(); var original=new java.util.ArrayList<>(manager.getRecipes());
             var recipes=new java.util.ArrayList<net.minecraft.world.item.crafting.RecipeHolder<?>>(original);
-            recipes.add(new net.minecraft.world.item.crafting.RecipeHolder<>(net.minecraft.resources.ResourceLocation.parse("appliedagristics:test/no_growth_conditions"),
-                new io.github.sudabake.appliedagristics.logic.PlantingRecipe(net.minecraft.world.item.crafting.Ingredient.of(Items.COOKIE),
+            recipes.add(new net.minecraft.world.item.crafting.RecipeHolder<>(TestSupport.recipeKey(net.minecraft.resources.Identifier.parse("appliedagristics:test/no_growth_conditions")), new io.github.sudabake.appliedagristics.logic.PlantingRecipe(net.minecraft.world.item.crafting.Ingredient.of(Items.COOKIE),
                     net.minecraft.world.item.crafting.Ingredient.of(Blocks.DIRT),java.util.List.of(new ItemStack(Items.WHEAT)),
                     Blocks.WHEAT.defaultBlockState().setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.AGE_7,7),true,200,true)));
             try {
                 crop.setCruxBlock(()->Blocks.BEDROCK); crop.getRequiredBiomes().clear();
-                crop.addRequiredBiome(net.minecraft.resources.ResourceLocation.parse("appliedagristics:unavailable_biome"));
-                manager.replaceRecipes(recipes); io.github.sudabake.appliedagristics.logic.CropSources.invalidate();
+                crop.addRequiredBiome(net.minecraft.resources.Identifier.parse("appliedagristics:unavailable_biome"));
+                TestSupport.replaceRecipes(manager, recipes); io.github.sudabake.appliedagristics.logic.CropSources.invalidate();
                 h.assertTrue(level.getRawBrightness(pos.above(),0)<8,"Opaque shell leaves the native crop check position dark");
                 var cookie=new ItemStack(Items.COOKIE);
                 h.assertTrue(!io.github.sudabake.appliedagristics.logic.CropSources.find(level,cookie).canGrow(level,pos,new ItemStack(Blocks.DIRT)),
                     "Declared loot crop fails native soil and light checks outside the array production path");
                 var seeds=java.util.List.of(new ItemStack(Items.WHEAT_SEEDS),new ItemStack(Items.CARROT),new ItemStack(Items.POTATO),
                     new ItemStack(crop.getSeedsItem()),
-                    io.github.sudabake.appliedagristics.biology.BioData.withIdentity(Agristics.BIO_SEED.get(),net.minecraft.resources.ResourceLocation.parse("minecraft:cow")),cookie);
+                    io.github.sudabake.appliedagristics.biology.BioData.withIdentity(Agristics.BIO_SEED.get(),net.minecraft.resources.Identifier.parse("minecraft:cow")),cookie);
                 for(var seed:seeds) {
                     var key=AEItemKey.of(seed);f.seeds().add(key,1);
                     var entry=Cultivations.seed(seed,level,pos); var output=AEItemKey.of(entry.essenceStack());
@@ -54,11 +51,11 @@ public final class MultiblockGameTests {
                 h.succeed();
             } finally {
                 crop.setCruxBlock(crux==null?null:()->crux);crop.getRequiredBiomes().clear();crop.getRequiredBiomes().addAll(biomes);
-                manager.replaceRecipes(original);io.github.sudabake.appliedagristics.logic.CropSources.invalidate();
+                TestSupport.replaceRecipes(manager, original);io.github.sudabake.appliedagristics.logic.CropSources.invalidate();
             }
         });
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void fullCasingsCullSharedFaces(GameTestHelper h) {
         var blocks = java.util.List.of(Agristics.PLANTER_FRAME.get(), Agristics.SPEED_MODULE.get(),
             Agristics.PARALLEL_MODULE.get(), Agristics.CONVERSION_MODULE.get(), Agristics.NETWORK.get(),
@@ -74,17 +71,17 @@ public final class MultiblockGameTests {
                 var adjacent = pos.relative(side);
                 for (var neighbor : blocks) {
                     level.setBlock(adjacent, neighbor.defaultBlockState().setValue(PlanterPartBlock.FORMED, formed), net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
-                    h.assertTrue(!net.minecraft.world.level.block.Block.shouldRenderFace(state, level, pos, side, adjacent),
+                    h.assertTrue(!net.minecraft.world.level.block.Block.shouldRenderFace(level, pos, state, level.getBlockState(adjacent), side),
                         "Shared faces between full casings are culled in all six directions");
                 }
                 level.setBlock(adjacent, Blocks.AIR.defaultBlockState(), net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
-                h.assertTrue(net.minecraft.world.level.block.Block.shouldRenderFace(state, level, pos, side, adjacent),
+                h.assertTrue(net.minecraft.world.level.block.Block.shouldRenderFace(level, pos, state, level.getBlockState(adjacent), side),
                     "An exposed casing face remains visible");
                 level.setBlock(adjacent, Agristics.CULTIVATION_CHAMBER.get().defaultBlockState(), net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
-                h.assertTrue(net.minecraft.world.level.block.Block.shouldRenderFace(state, level, pos, side, adjacent),
+                h.assertTrue(net.minecraft.world.level.block.Block.shouldRenderFace(level, pos, state, level.getBlockState(adjacent), side),
                     "Transparent chamber cannot hide the casing behind it");
                 var glass = Agristics.CULTIVATION_CHAMBER.get().defaultBlockState();
-                h.assertTrue(!net.minecraft.world.level.block.Block.shouldRenderFace(glass, level, pos, side, adjacent),
+                h.assertTrue(!net.minecraft.world.level.block.Block.shouldRenderFace(level, pos, glass, level.getBlockState(adjacent), side),
                     "Adjacent cultivation glass omits its shared internal face");
                 level.setBlock(adjacent, Blocks.AIR.defaultBlockState(), net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
             }
@@ -95,7 +92,7 @@ public final class MultiblockGameTests {
             && !Agristics.ME_BIO.get().defaultBlockState().canOcclude(), "Glass and non-cube machines retain non-occluding geometry");
         h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void earlyPortsWithoutBulkStorage(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),false);
         f.input().items.setStackInSlot(0,new ItemStack(Items.WHEAT_SEEDS));
@@ -105,38 +102,38 @@ public final class MultiblockGameTests {
             h.assertTrue(h.getLevel().getCapability(AECapabilities.IN_WORLD_GRID_NODE_HOST,f.input().getBlockPos())==null,"Input port does not connect directly");
             var crop=Cultivations.seed(new ItemStack(Items.WHEAT_SEEDS),h.getLevel(),a.getBlockPos()); a.configure(crop.getId(),true,1); a.step();
             h.assertTrue(f.input().used(AEItemKey.of(new ItemStack(Items.WHEAT_SEEDS)))==1,"Input seed is reserved");
-            h.assertTrue(f.input().automation(Direction.DOWN).extractItem(0,64,true).isEmpty(),"Automation cannot steal a working input seed");
+            h.assertTrue(TestSupport.extract(f.input().automation(Direction.DOWN), 0,64,true).isEmpty(),"Automation cannot steal a working input seed");
             for (int i=0;i<40;i++) a.step();
             h.assertTrue(f.output().count(AEItemKey.of(new ItemStack(Items.WHEAT)))>=1,"Ordinary produce enters output port");
             var network=a.getMainNode().getGrid().getStorageService().getInventory(); var source=IActionSource.ofMachine(a);
             h.assertTrue(network.extract(AEItemKey.of(new ItemStack(Items.WHEAT)),1,Actionable.MODULATE,source)==1,"AE can extract output buffer");
             h.assertTrue(network.insert(AEItemKey.of(new ItemStack(Items.WHEAT)),1,Actionable.MODULATE,source)==0,"AE cannot deposit into output buffer");
-            a.configure(crop.getId(),false,1); h.assertTrue(f.input().automation(Direction.DOWN).extractItem(0,1,true).getCount()==1,"Stopping releases input seed"); h.succeed();
+            a.configure(crop.getId(),false,1); h.assertTrue(TestSupport.extract(f.input().automation(Direction.DOWN), 0,1,true).getCount()==1,"Stopping releases input seed"); h.succeed();
         });
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void configuredPortsAndFullOutput(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),false);
         h.getLevel().setBlockAndUpdate(f.output().getBlockPos().north(),Blocks.CHEST.defaultBlockState());
         h.getLevel().setBlockAndUpdate(f.input().getBlockPos().north(),Blocks.CHEST.defaultBlockState());
         h.runAtTickTime(100,()->{
             var port=f.output(); port.items.setStackInSlot(0,new ItemStack(Items.WHEAT,12)); port.toggleAutoOutput(); port.step();
-            var chest=h.getLevel().getCapability(Capabilities.ItemHandler.BLOCK,port.getBlockPos().north(),Direction.SOUTH);
-            h.assertTrue(chest!=null && chest.getStackInSlot(0).is(Items.WHEAT) && chest.getStackInSlot(0).getCount()==12,"Configured auto output pushes to neighboring inventory");
+            var chest=h.getLevel().getCapability(Capabilities.Item.BLOCK,port.getBlockPos().north(),Direction.SOUTH);
+            h.assertTrue(chest!=null && TestSupport.stack(chest, 0).is(Items.WHEAT) && TestSupport.stack(chest, 0).getCount()==12,"Configured auto output pushes to neighboring inventory");
             h.assertTrue(port.items.getSlots()==16 && port.items.getStackInSlot(0).isEmpty(),"Output has sixteen slots and moves actual items once");
-            h.assertTrue(port.automation(Direction.NORTH).insertItem(0,new ItemStack(Items.DIRT),true).getCount()==1,"Output rejects external insertion");
-            var save=port.saveWithFullMetadata(h.getLevel().registryAccess()); var restored=new ItemPort(port.getBlockPos(),port.getBlockState(),false); restored.setLevel(h.getLevel()); restored.loadWithComponents(save,h.getLevel().registryAccess());
-            h.assertTrue(restored.snapshot(0,"").getBoolean("autoOutput"),"Automatic output survives serialization");
+            h.assertTrue(TestSupport.insert(port.automation(Direction.NORTH), 0,new ItemStack(Items.DIRT),true).getCount()==1,"Output rejects external insertion");
+            var save=port.saveWithFullMetadata(h.getLevel().registryAccess()); var restored=new ItemPort(port.getBlockPos(),port.getBlockState(),false); restored.setLevel(h.getLevel()); restored.loadWithComponents(TestSupport.input(save, h.getLevel().registryAccess()));
+            h.assertTrue(restored.snapshot(0,"").getBooleanOr("autoOutput", false),"Automatic output survives serialization");
             var input=f.input().automation(Direction.NORTH);
-            h.assertTrue(input.insertItem(0,new ItemStack(Items.WHEAT_SEEDS,10),false).isEmpty()
-                && input.insertItem(1,new ItemStack(Items.DIRT,5),false).getCount()==5,"Seed storage accepts piped seeds and rejects dirt without IO settings");
+            h.assertTrue(TestSupport.insert(input, 0,new ItemStack(Items.WHEAT_SEEDS,10),false).isEmpty()
+                && TestSupport.insert(input, 1,new ItemStack(Items.DIRT,5),false).getCount()==5,"Seed storage accepts piped seeds and rejects dirt without IO settings");
             for (int i=0;i<16;i++) port.items.setStackInSlot(i,new ItemStack(Items.DIRT,64));
             f.input().items.setStackInSlot(0,new ItemStack(Items.WHEAT_SEEDS)); var crop=Cultivations.seed(new ItemStack(Items.WHEAT_SEEDS),h.getLevel(),f.controller().getBlockPos());
             f.controller().configure(crop.getId(),true,-1); f.controller().step();
             h.assertTrue(f.controller().tasks.get(crop.getId()).status.equals("output_full") && f.controller().tasks.get(crop.getId()).progress==0,"Full finite output pauses production"); h.succeed();
         });
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void wrenchRetainsLargeStorageAndReconnects(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         h.runAtTickTime(100,()->{
@@ -148,23 +145,23 @@ public final class MultiblockGameTests {
             MachineWrench.wrench(event);
             h.assertTrue(event.isCanceled() && f.output().outputFace()!=facing && f.controller().structure.formed(),"Wrench rotates a formed output port without breaking the array");
             var essence=AEItemKey.of(new ItemStack(Crops.all().getFirst().getEssenceItem()));
-            f.vault().storeProduced(essence,10_000_000_000L,false); var expected=f.vault().saveWithFullMetadata(h.getLevel().registryAccess()).getList("essences",10);
+            f.vault().storeProduced(essence,10_000_000_000L,false); var expected=f.vault().saveWithFullMetadata(h.getLevel().registryAccess()).getListOrEmpty("essences");
             pos=f.vault().getBlockPos(); player.setShiftKeyDown(true);
             hit=new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos),Direction.NORTH,pos,false);
             MachineWrench.wrench(new net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock(player,net.minecraft.world.InteractionHand.MAIN_HAND,pos,hit));
             h.assertTrue(h.getLevel().isEmptyBlock(pos) && !f.controller().structure.formed() && !f.access().connectedStructure(),"Dismantling a member removes network service");
             ItemStack saved=ItemStack.EMPTY; int count=0;
-            for (var stack:player.getInventory().items) if (stack.is(Agristics.ESSENCE_VAULT.get().asItem())) { saved=stack; count+=stack.getCount(); }
+            for (var stack:player.getInventory()) if (stack.is(Agristics.ESSENCE_VAULT.get().asItem())) { saved=stack; count+=stack.getCount(); }
             h.assertTrue(count==1 && saved.has(net.minecraft.core.component.DataComponents.BLOCK_ENTITY_DATA),"Dismantling returns exactly one data-bearing block");
             h.getLevel().setBlockAndUpdate(pos,Agristics.ESSENCE_VAULT.get().defaultBlockState());
             h.assertTrue(BlockItem.updateCustomBlockEntityTag(h.getLevel(),player,pos,saved),"Placement restores the saved block data");
             var replacement=(EssenceVault)h.getLevel().getBlockEntity(pos);
-            h.assertTrue(replacement.saveWithFullMetadata(h.getLevel().registryAccess()).getList("essences",10).equals(expected),"Ten billion essence survives wrench removal and replacement exactly");
+            h.assertTrue(replacement.saveWithFullMetadata(h.getLevel().registryAccess()).getListOrEmpty("essences").equals(expected),"Ten billion essence survives wrench removal and replacement exactly");
             f.controller().structure.refresh(); f.access().ensureNode();
             h.assertTrue(f.controller().structure.formed() && f.access().connectedStructure(),"Replacing the member reforms and reconnects the array"); h.succeed();
         });
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=120)
+    @AgristicsTest(120)
     public static void allFourFacingsHaveConsistentSkinCells(GameTestHelper h) {
         var level=h.getLevel(); var center=h.absolutePos(new BlockPos(6,1,6));
         for (var facing:Direction.Plane.HORIZONTAL) {
@@ -197,24 +194,24 @@ public final class MultiblockGameTests {
         }
         h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void meInfusionUsesRealPedestalsAndFourCards(GameTestHelper h) {
         var pos=new BlockPos(3,1,3); h.setBlock(pos,Agristics.ME_INFUSION.get()); h.setBlock(pos.west(),AEBlocks.CREATIVE_ENERGY_CELL.block());
-        MEInfusionAltar altar=h.getBlockEntity(pos);
+        MEInfusionAltar altar = h.getBlockEntity(pos, MEInfusionAltar.class);
         for (var pedestal:altar.pedestalPositions()) h.getLevel().setBlockAndUpdate(pedestal,com.blakebr0.mysticalagriculture.init.ModBlocks.INFUSION_PEDESTAL.get().defaultBlockState());
         h.runAtTickTime(100,()->{
-            var holder=h.getLevel().getRecipeManager().getAllRecipesFor(com.blakebr0.mysticalagriculture.init.ModRecipeTypes.INFUSION.get()).stream()
-                .filter(r->!r.value().getAltarIngredient().isEmpty() && r.value().getAltarIngredient().getItems().length>0 && r.value().getIngredients().size()==8).findFirst().orElseThrow();
-            altar.items.setStackInSlot(0,holder.value().getAltarIngredient().getItems()[0].copyWithCount(1));
+            var holder=h.getLevel().getServer().getRecipeManager().recipeMap().byType(com.blakebr0.mysticalagriculture.init.ModRecipeTypes.INFUSION.get()).stream()
+                .filter(r->!r.value().getAltarIngredient().isEmpty() && r.value().getAltarIngredient().items().findAny().isPresent() && r.value().getPedestalIngredients().size()==8).findFirst().orElseThrow();
+            altar.items.setStackInSlot(0,holder.value().getAltarIngredient().items().findFirst().map(ItemStack::new).orElseThrow());
             for (int i=0;i<8;i++) {
-                var ingredient=holder.value().getIngredients().get(i);
+                var ingredient=holder.value().getPedestalIngredients().get(i);
                 var pedestal=(com.blakebr0.mysticalagriculture.tileentity.InfusionPedestalTileEntity)h.getLevel().getBlockEntity(altar.pedestalPositions().get(i));
-                pedestal.getInventory().setStackInSlot(0,ingredient.isEmpty() ? ItemStack.EMPTY : ingredient.getItems()[0].copyWithCount(1));
+                TestSupport.setPedestal(pedestal.getInventory(), 0,ingredient.isEmpty() ? ItemStack.EMPTY : ingredient.items().findFirst().map(ItemStack::new).orElseThrow());
             }
             for (int i=2;i<6;i++) altar.items.insertItem(i,AEItems.SPEED_CARD.stack(2),false);
             h.assertTrue(altar.accelerationCards()==4 && altar.speed()==16,"Four separate slots accept one speed card each");
             for (int i=0;i<6;i++) altar.step(); h.assertTrue(altar.items.getStackInSlot(1).isEmpty(),"Six accelerated ticks do not finish a 100-tick infusion");
-            altar.step(); h.assertTrue(ItemStack.isSameItemSameComponents(altar.items.getStackInSlot(1),holder.value().getResultItem(h.getLevel().registryAccess())),"Seventh accelerated tick crafts the native infusion result"); h.succeed();
+            altar.step(); h.assertTrue(ItemStack.isSameItemSameComponents(altar.items.getStackInSlot(1),TestSupport.infusionResult(holder.value())),"Seventh accelerated tick crafts the native infusion result"); h.succeed();
         });
     }
 }

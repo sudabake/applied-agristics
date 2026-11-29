@@ -15,7 +15,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
 
 /** Uses AE's wrench recognition and the agreed per-block dismantling rules. */
 @EventBusSubscriber(modid=Agristics.ID)
@@ -26,10 +26,10 @@ public final class MachineWrench {
         if (player.isSpectator() || event.getHand()!=InteractionHand.MAIN_HAND || !InteractionUtil.canWrenchDisassemble(stack)
             || !(state.getBlock() instanceof MachineBlock || state.getBlock() instanceof PlanterPartBlock)) return;
         if (!level.mayInteract(player,pos) || !player.mayBuild()) return;
-        event.setCanceled(true); event.setCancellationResult(InteractionResult.sidedSuccess(level.isClientSide));
+        event.setCanceled(true); event.setCancellationResult((level.isClientSide() ? InteractionResult.SUCCESS : InteractionResult.SUCCESS_SERVER));
         if (!(level instanceof ServerLevel server)) return;
         if (player.isShiftKeyDown()) {
-            if (NeoForge.EVENT_BUS.post(new BlockEvent.BreakEvent(level,pos,state,player)).isCanceled()) return;
+            if (NeoForge.EVENT_BUS.post(new BreakBlockEvent(level,pos,state,player)).isCanceled()) return;
             var drops=Block.getDrops(state,server,pos,level.getBlockEntity(pos),player,stack);
             if (!level.removeBlock(pos,false)) return;
             server.playSound(null,pos,state.is(Agristics.CULTIVATION_CHAMBER.get()) ? SoundEvents.GLASS_BREAK : SoundEvents.ITEM_FRAME_REMOVE_ITEM,SoundSource.BLOCKS,.7f,1f);
@@ -39,7 +39,7 @@ public final class MachineWrench {
             io.configureSide(side,next);
             if (io.sideMode(side)!=next) return;
             server.playSound(null,pos,SoundEvents.ITEM_FRAME_ROTATE_ITEM,SoundSource.BLOCKS,.7f,1f);
-            player.displayClientMessage(Component.translatable("gui.appliedagristics.side_"+side).append(": ").append(Component.translatable("gui.appliedagristics.output_"+(next==3?"enabled":"disabled"))),true);
+            player.sendOverlayMessage(Component.translatable("gui.appliedagristics.side_"+side).append(": ").append(Component.translatable("gui.appliedagristics.output_"+(next==3?"enabled":"disabled"))));
         } else if ((state.hasProperty(PlanterPartBlock.FACING) || state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING))
                 && !(state.is(Agristics.NETWORK.get()) && state.getValue(PlanterPartBlock.FORMED))) {
             PlanterStructure.changed(level,pos);

@@ -2,15 +2,9 @@
   "type": "minecraft:crafting_shapeless",
   "category": "misc",
   "ingredients": [
-    {
-      "item": "minecraft:water_bucket"
-    },
-    {
-      "item": "minecraft:bone_meal"
-    },
-    {
-      "item": "mysticalagriculture:inferium_essence"
-    }
+    "minecraft:water_bucket",
+    "minecraft:bone_meal",
+    "mysticalagriculture:inferium_essence"
   ],
   "result": {
     "id": "appliedagristics:culture_nutrient",

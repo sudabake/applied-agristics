@@ -8,7 +8,7 @@ import io.github.sudabake.appliedagristics.client.ArrayGuide;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 final class GuideClientChecks {
     private static final List<String> PAGES = List.of("index","getting-started","array","array-layers",
@@ -45,13 +45,13 @@ final class GuideClientChecks {
         if (ticks<8) return false;
         if (minecraft.screen instanceof GuideScreen screen && screen.getCurrentPageId().equals(page(name))) {
             if (ticks==8) {
-                Screenshot.grab(minecraft.gameDirectory,"agr-guide-"+name+".png",minecraft.getMainRenderTarget(),message->{});
+                Screenshot.grab(minecraft.gameDirectory, "agr-guide-"+name+".png", minecraft.getMainRenderTarget(), 1, message->{});
                 if (name.equals("array-layers")) {
                     screen.mouseScrolled(screen.width/2.0,screen.height/2.0,0,-5);
                     return false;
                 }
             } else {
-                Screenshot.grab(minecraft.gameDirectory,"agr-guide-array-layers-interior.png",minecraft.getMainRenderTarget(),message->{});
+                Screenshot.grab(minecraft.gameDirectory, "agr-guide-array-layers-interior.png", minecraft.getMainRenderTarget(), 1, message->{});
             }
         } else {
             passed=false;
@@ -62,8 +62,8 @@ final class GuideClientChecks {
 
     boolean passed() { return passed; }
 
-    private static ResourceLocation page(String name) {
-        return ResourceLocation.fromNamespaceAndPath(Agristics.ID,name+".md");
+    private static Identifier page(String name) {
+        return Identifier.fromNamespaceAndPath(Agristics.ID,name+".md");
     }
 
     private static List<Long> sceneCounts(Guide guide,String name) {

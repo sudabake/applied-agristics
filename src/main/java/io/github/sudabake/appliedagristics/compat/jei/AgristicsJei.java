@@ -11,7 +11,7 @@ import mezz.jei.api.recipe.*;
 import mezz.jei.api.registration.*;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.core.NonNullList;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.*;
 import net.neoforged.neoforge.common.NeoForge;
@@ -23,13 +23,13 @@ import java.util.*;
 public final class AgristicsJei implements IModPlugin {
     public static final mezz.jei.api.recipe.RecipeType<String> STRUCTURE = mezz.jei.api.recipe.RecipeType.create(Agristics.ID,"array_structure",String.class);
     public static void showStructure() { var r=runtime(); if(r!=null) r.getRecipesGui().showTypes(List.of(STRUCTURE)); }
-    public record Process(ResourceLocation entity, int generation) {}
+    public record Process(Identifier entity, int generation) {}
     public static final mezz.jei.api.recipe.RecipeType<Process> SAMPLING = mezz.jei.api.recipe.RecipeType.create(Agristics.ID, "sampling", Process.class);
     public static final mezz.jei.api.recipe.RecipeType<Process> CULTURE = mezz.jei.api.recipe.RecipeType.create(Agristics.ID, "culture", Process.class);
     public static final mezz.jei.api.recipe.RecipeType<PlantingCatalog.Entry> PLANTING = mezz.jei.api.recipe.RecipeType.create(Agristics.ID, "planting_products", PlantingCatalog.Entry.class);
     private static AgristicsJei instance;
     private IJeiRuntime runtime;
-    private Map<ResourceLocation, List<Item>> loaded = Map.of();
+    private Map<Identifier, List<Item>> loaded = Map.of();
     private List<ItemStack> variants = List.of();
     private List<RecipeHolder<CraftingRecipe>> crafting = List.of();
     private List<Process> processes = List.of();
@@ -40,17 +40,14 @@ public final class AgristicsJei implements IModPlugin {
     public AgristicsJei() {
         instance = this;
         NeoForge.EVENT_BUS.addListener(this::catalogUpdated);
-        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RecipesUpdatedEvent event)->{ loaded=Map.of();refresh(); });
+        NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.RecipesReceivedEvent event)->{ loaded=Map.of();refresh(); });
     }
     public static IJeiRuntime runtime() { return instance == null ? null : instance.runtime; }
-    @Override public ResourceLocation getPluginUid() { return id("biology"); }
-    private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath(Agristics.ID, path); }
+    @Override public Identifier getPluginUid() { return id("biology"); }
+    private static Identifier id(String path) { return Identifier.fromNamespaceAndPath(Agristics.ID, path); }
     @Override public void registerItemSubtypes(ISubtypeRegistration registration) {
         var interpreter = new ISubtypeInterpreter<ItemStack>() {
             @Override public Object getSubtypeData(ItemStack stack, UidContext context) { return BioData.identity(stack); }
-            @Override public String getLegacyStringSubtypeInfo(ItemStack stack, UidContext context) {
-                var entity = BioData.identity(stack); return entity == null ? "" : entity.toString();
-            }
         };
         for (var item : List.of(Agristics.BIO_SEED, Agristics.BIO_ESSENCE))
             registration.registerSubtypeInterpreter(item.get(), interpreter);
@@ -100,9 +97,10 @@ public final class AgristicsJei implements IModPlugin {
         if (runtime == null) return;
         var catalog = BioLootCatalog.clientCatalog(); if (catalog.equals(loaded) && plantingVersion==PlantingCatalog.clientVersion()) return;
         var manager = runtime.getRecipeManager();
-        manager.hideRecipes(RecipeTypes.CRAFTING, crafting);
-        manager.hideRecipes(PLANTING,planting);
-        for (var type : List.of(SAMPLING, CULTURE)) manager.hideRecipes(type, processes);
+        if (!crafting.isEmpty()) manager.hideRecipes(RecipeTypes.CRAFTING, crafting);
+        if (!planting.isEmpty()) manager.hideRecipes(PLANTING, planting);
+        if (!processes.isEmpty())
+            for (var type : List.of(SAMPLING, CULTURE)) manager.hideRecipes(type, processes);
         if (!variants.isEmpty()) runtime.getIngredientManager().removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK, variants);
         var newVariants = new ArrayList<ItemStack>();
         var newCrafting = new ArrayList<RecipeHolder<CraftingRecipe>>();
@@ -121,8 +119,8 @@ public final class AgristicsJei implements IModPlugin {
                     var row = new StringBuilder(); for (int x = 0; x < 3; x++) row.append((mask & 1 << (y * 3 + x)) != 0 ? 'E' : ' '); rows[y] = row.toString();
                 }
                 var pattern = ShapedRecipePattern.of(Map.of('E', DataComponentIngredient.of(true, essence)), rows);
-                newCrafting.add(new RecipeHolder<>(recipeId(entity, "loot/" + i),
-                    new ShapedRecipe("", CraftingBookCategory.MISC, pattern, new ItemStack(drops.get(i)))));
+                newCrafting.add(new RecipeHolder<>(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.RECIPE, recipeId(entity, "loot/" + i)),
+                    new ShapedRecipe(new Recipe.CommonInfo(false), new CraftingRecipe.CraftingBookInfo(CraftingBookCategory.MISC, ""), pattern, new net.minecraft.world.item.ItemStackTemplate(drops.get(i)))));
             }
         });
         var plantEntries=new ArrayList<PlantingCatalog.Entry>();
@@ -134,14 +132,20 @@ public final class AgristicsJei implements IModPlugin {
             var seed=BioData.withIdentity(Agristics.BIO_SEED.get(),entity);
             plantEntries.add(new PlantingCatalog.Entry(seed,List.of(seed.copy(),BioData.withIdentity(Agristics.BIO_ESSENCE.get(),entity))));
         }
-        planting=List.copyOf(plantEntries);plantingVersion=PlantingCatalog.clientVersion();manager.addRecipes(PLANTING,planting);
-        variants = List.copyOf(newVariants); crafting = List.copyOf(newCrafting); processes = List.copyOf(newProcesses); loaded = catalog;
-        runtime.getIngredientManager().addIngredientsAtRuntime(VanillaTypes.ITEM_STACK, variants);
-        manager.addRecipes(RecipeTypes.CRAFTING, crafting);
-        for (var type : List.of(SAMPLING, CULTURE)) manager.addRecipes(type, processes);
+        planting = List.copyOf(plantEntries);
+        plantingVersion = PlantingCatalog.clientVersion();
+        variants = List.copyOf(newVariants);
+        crafting = List.copyOf(newCrafting);
+        processes = List.copyOf(newProcesses);
+        loaded = catalog;
+        if (!planting.isEmpty()) manager.addRecipes(PLANTING, planting);
+        if (!variants.isEmpty()) runtime.getIngredientManager().addIngredientsAtRuntime(VanillaTypes.ITEM_STACK, variants);
+        if (!crafting.isEmpty()) manager.addRecipes(RecipeTypes.CRAFTING, crafting);
+        if (!processes.isEmpty())
+            for (var type : List.of(SAMPLING, CULTURE)) manager.addRecipes(type, processes);
         org.slf4j.LoggerFactory.getLogger("AppliedAgristics").info("JEI biological catalog: {} species, {} crafting recipes", processes.size(), crafting.size());
     }
-    private ResourceLocation recipeId(ResourceLocation entity, String suffix) {
+    private Identifier recipeId(Identifier entity, String suffix) {
         return id("jei/" + generation + "/" + entity.getNamespace() + "/" + entity.getPath() + "/" + suffix);
     }
 }

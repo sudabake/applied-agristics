@@ -1,12 +1,12 @@
 package io.github.sudabake.appliedagristics.client;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 /** Shared water display for the two independent farming machines. */
 final class WaterGauge {
-  static void draw(GuiGraphics graphics, int x, int y, int width, int height, int amount) {
+  static void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int height, int amount) {
     // Vanilla inset border, matching the independent machines' MA inventory slots.
     graphics.fill(x, y, x + width, y + height, 0xFF373737);
     graphics.fill(x + 1, y + 1, x + width, y + height, 0xFFFFFFFF);

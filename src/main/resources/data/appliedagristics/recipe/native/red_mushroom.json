@@ -1,8 +1,6 @@
 {
   "type": "appliedagristics:planting",
-  "seed": {
-    "item": "minecraft:red_mushroom"
-  },
+  "seed": "minecraft:red_mushroom",
   "outputs": [
     {
       "id": "minecraft:red_mushroom",

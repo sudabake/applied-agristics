@@ -65,7 +65,7 @@ public final class PlanterStructure {
     private static Set<PlanterStructure> structures(Level level) { return LOADED.computeIfAbsent(level, l -> new LinkedHashSet<>()); }
     public void register() {
         var level = controller.getLevel();
-        if (level != null && !level.isClientSide && !controller.isRemoved() && level.getBlockEntity(controller.getBlockPos())==controller) structures(level).add(this);
+        if (level != null && !level.isClientSide() && !controller.isRemoved() && level.getBlockEntity(controller.getBlockPos())==controller) structures(level).add(this);
     }
     public void unload() {
         invalidate();
@@ -78,7 +78,7 @@ public final class PlanterStructure {
         return null;
     }
     public static void changed(Level level, BlockPos pos) {
-        if (level.isClientSide) return;
+        if (level.isClientSide()) return;
         for (var structure : List.copyOf(LOADED.getOrDefault(level, Set.of()))) {
             // Notifications request validation; they do not prove that the structure broke.
             if (structure.contains(pos)) structure.dirty=true;
@@ -96,15 +96,15 @@ public final class PlanterStructure {
     @SubscribeEvent public static void chunkLoaded(ChunkEvent.Load event) { chunkChanged(event); }
     @SubscribeEvent public static void chunkUnloaded(ChunkEvent.Unload event) { chunkChanged(event); }
     private static void chunkChanged(ChunkEvent event) {
-        if (!(event.getLevel() instanceof Level level) || level.isClientSide) return;
+        if (!(event.getLevel() instanceof Level level) || level.isClientSide()) return;
         var chunk = event.getChunk().getPos();
         for (var structure : List.copyOf(LOADED.getOrDefault(level, Set.of()))) {
             var c = structure.controller.getBlockPos();
             var facing=structure.controller.getBlockState().getValue(PlanterPartBlock.FACING);
             var origin=c.relative(facing.getClockWise(),-1);
             var far=origin.relative(facing.getClockWise(),PlanterLayout.WIDTH-1).relative(facing.getOpposite(),PlanterLayout.DEPTH-1);
-            if (chunk.x >= (Math.min(origin.getX(),far.getX()) >> 4) && chunk.x <= (Math.max(origin.getX(),far.getX()) >> 4)
-                && chunk.z >= (Math.min(origin.getZ(),far.getZ()) >> 4) && chunk.z <= (Math.max(origin.getZ(),far.getZ()) >> 4)) {
+            if (chunk.x() >= (Math.min(origin.getX(),far.getX()) >> 4) && chunk.x() <= (Math.max(origin.getX(),far.getX()) >> 4)
+                && chunk.z() >= (Math.min(origin.getZ(),far.getZ()) >> 4) && chunk.z() <= (Math.max(origin.getZ(),far.getZ()) >> 4)) {
                 if (event instanceof ChunkEvent.Unload) structure.invalidate();
                 else structure.dirty=true;
             }
@@ -146,7 +146,7 @@ public final class PlanterStructure {
     private void reject(String status) { clearFormation(); result=invalid(status); }
     public void refresh() {
         var level = controller.getLevel();
-        if (checking || level == null || level.isClientSide || controller.isRemoved() || level.getBlockEntity(controller.getBlockPos())!=controller) return;
+        if (checking || level == null || level.isClientSide() || controller.isRemoved() || level.getBlockEntity(controller.getBlockPos())!=controller) return;
         register(); if (!dirty) return;
         checking = true;
         try {

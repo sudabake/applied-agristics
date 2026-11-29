@@ -13,13 +13,13 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
-import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.phys.BlockHitResult;
 
 /** Stateless structure parts; no ticking block entity per frame or upgrade module. */
 public final class PlanterPartBlock extends Block {
     public static final BooleanProperty FORMED = BooleanProperty.create("formed");
-    public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
+    public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final net.minecraft.world.level.block.state.properties.IntegerProperty CELL = net.minecraft.world.level.block.state.properties.IntegerProperty.create("cell",0,35);
     private final PlanterLayout.Role role;
     public PlanterPartBlock(PlanterLayout.Role role, Properties properties) {
@@ -42,12 +42,13 @@ public final class PlanterPartBlock extends Block {
         super.onPlace(state, level, pos, previous, moving);
         if (!state.is(previous.getBlock())) PlanterStructure.changed(level, pos);
     }
-    @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState next, boolean moving) {
-        if (!state.is(next.getBlock())) PlanterStructure.changed(level, pos);
-        super.onRemove(state, level, pos, next, moving);
+    @Override protected void affectNeighborsAfterRemoval(
+            BlockState state, net.minecraft.server.level.ServerLevel level, BlockPos pos, boolean moving) {
+        PlanterStructure.changed(level, pos);
+        super.affectNeighborsAfterRemoval(state, level, pos, moving);
     }
-    @Override protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, BlockPos source, boolean moving) {
-        PlanterStructure.changed(level, source);
+    @Override protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, net.minecraft.world.level.redstone.Orientation orientation, boolean moving) {
+        PlanterStructure.changed(level, pos);
     }
     @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
         // Passive casing must also let the held item's placement action continue.

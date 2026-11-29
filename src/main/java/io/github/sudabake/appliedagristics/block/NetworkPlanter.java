@@ -1,4 +1,8 @@
 package io.github.sudabake.appliedagristics.block;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.level.storage.ValueInput;
+
+import io.github.sudabake.appliedagristics.registry.StackTags;
 
 import appeng.api.config.*;
 import appeng.api.networking.security.IActionSource;
@@ -7,7 +11,7 @@ import io.github.sudabake.appliedagristics.*;
 import io.github.sudabake.appliedagristics.logic.*;
 import net.minecraft.core.*;
 import net.minecraft.nbt.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
@@ -17,16 +21,16 @@ public final class NetworkPlanter extends GridMachine {
     private boolean poweredVisual;
     public boolean poweredVisual() { return poweredVisual; }
     @Override public void updateWorkVisual() {
-        boolean next=level!=null && !level.isClientSide && structure.formed() && getMainNode().isActive();
+        boolean next=level!=null && !level.isClientSide() && structure.formed() && getMainNode().isActive();
         boolean changed=poweredVisual!=next; poweredVisual=next;
         super.updateWorkVisual();
-        if(changed && level!=null && !level.isClientSide) level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),2);
+        if(changed && level!=null && !level.isClientSide()) level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),2);
     }
     @Override public CompoundTag getUpdateTag(net.minecraft.core.HolderLookup.Provider registries) {
         var tag=super.getUpdateTag(registries);tag.putBoolean("poweredVisual",poweredVisual);return tag;
     }
-    @Override public void handleUpdateTag(CompoundTag tag,net.minecraft.core.HolderLookup.Provider registries) {
-        super.handleUpdateTag(tag,registries);poweredVisual=tag.getBoolean("poweredVisual");
+    @Override public void handleUpdateTag(ValueInput input) {
+        super.handleUpdateTag(input);poweredVisual=input.getBooleanOr("poweredVisual", false);
     }
     public final io.github.sudabake.appliedagristics.multiblock.PlanterStructure structure = new io.github.sudabake.appliedagristics.multiblock.PlanterStructure(this);
     @Override protected boolean ownsNode() { return false; }
@@ -51,10 +55,10 @@ public final class NetworkPlanter extends GridMachine {
         ListTag unresolvedBatch = new ListTag();
         ListTag unresolvedFractions = new ListTag();
     }
-    public final Map<ResourceLocation, Task> tasks = new LinkedHashMap<>();
+    public final Map<Identifier, Task> tasks = new LinkedHashMap<>();
     private int fairnessCursor;
     private boolean autoEnableNewSeeds;
-    private final Set<ResourceLocation> seenSeeds=new HashSet<>();
+    private final Set<Identifier> seenSeeds=new HashSet<>();
     public void toggleAutoEnableNewSeeds() {
         for(var bank:seedStores()) for(var key:bank.keys()) seenSeeds.add(Cultivations.id(key.toStack(1),level));
         autoEnableNewSeeds=!autoEnableNewSeeds;setChanged();
@@ -78,7 +82,7 @@ public final class NetworkPlanter extends GridMachine {
     public int parallel() { return ProductionMath.moduleParallel(structure.parallelModules(), Balance.PARALLEL_MAX.get()); }
     public double speed() { return ProductionMath.moduleSpeed(structure.speedModules(), Balance.SPEED_MAX.get()); }
     public boolean conversion() { return structure.conversion(); }
-    public void configure(ResourceLocation id, boolean enabled, long target) {
+    public void configure(Identifier id, boolean enabled, long target) {
         boolean owned=seedStores().stream().anyMatch(bank->bank.keys().stream().anyMatch(key->bank.count(key)>0 && Cultivations.id(key.toStack(1),level).equals(id) && Cultivations.seed(key.toStack(1),(ServerLevel)level,worldPosition)!=null));
         if (!owned) return;
         if (target < -1) return;
@@ -87,7 +91,7 @@ public final class NetworkPlanter extends GridMachine {
         if (!enabled) { releaseTask(task); task.status = "disabled"; } setChanged();
     }
     public void configureAll(boolean enabled) {
-        var owned = new HashSet<ResourceLocation>();
+        var owned = new HashSet<Identifier>();
         for (var drive : seedStores()) for (var key : drive.keys())
             if (drive.count(key) > 0) owned.add(Cultivations.id(key.toStack(1),level));
         for (var id : owned) configure(id, enabled, tasks.containsKey(id) ? tasks.get(id).target : -1);
@@ -169,11 +173,11 @@ public final class NetworkPlanter extends GridMachine {
         finally { access.endProduction(); }
     }
     private void produce(appeng.api.networking.IGrid grid,Map<appeng.api.stacks.AEKey,Long> available,
-            List<Map.Entry<ResourceLocation,Task>> enabled) {
+            List<Map.Entry<Identifier,Task>> enabled) {
         var source=IActionSource.ofMachine(this);
         var destination=structure.outputs();
         var energy=grid.getEnergyService();
-        Map<ResourceLocation, List<SeedLocation>> locations = new HashMap<>();
+        Map<Identifier, List<SeedLocation>> locations = new HashMap<>();
         for (var drive : seedStores()) for (var key : drive.keys()) {
             locations.computeIfAbsent(Cultivations.id(key.toStack(1),level), id -> new ArrayList<>()).add(new SeedLocation(drive, key));
         }
@@ -275,40 +279,43 @@ public final class NetworkPlanter extends GridMachine {
         return ProductionMath.limitedPower(occupied,speed,duration,batchLimit,Balance.POWER.get(),
                 (double)Balance.PARALLEL_MAX.get()*Balance.SPEED_MAX.get(),Balance.FULL_POWER.get());
     }
-    @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.saveAdditional(tag, registries); var list = new ListTag();
-        tag.putBoolean("autoEnableNewSeeds",autoEnableNewSeeds);
-        var seen=new ListTag();for(var id:seenSeeds) seen.add(StringTag.valueOf(id.toString()));tag.put("seenSeeds",seen);
+    @Override protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        var registries = level.registryAccess(); var list = new ListTag();
+        output.putBoolean("autoEnableNewSeeds",autoEnableNewSeeds);
+        var seen = output.list("seenSeeds", Identifier.CODEC);
+        seenSeeds.forEach(seen::add);
         tasks.forEach((id, t) -> {
             var e = new CompoundTag(); e.putString("id", id.toString()); e.putBoolean("enabled", t.enabled); e.putLong("target", t.target); e.putDouble("work", t.progress);
             e.put("batch",StoredItemCounts.save(t.pending,t.unresolvedBatch,registries));
             var fractions = new ListTag();
-            t.fractions.forEach((key, amount) -> { var f = new CompoundTag(); f.put("key", key.toTag(registries)); f.putDouble("fraction", amount); fractions.add(f); });
+            t.fractions.forEach((key, amount) -> { var f = new CompoundTag(); f.put("key", StackTags.key(key, registries)); f.putDouble("fraction", amount); fractions.add(f); });
             fractions.addAll(t.unresolvedFractions.copy());
             e.put("fractions",fractions); list.add(e);
         });
         list.addAll(unresolvedTasks.copy());
-        tag.put("tasks", list);
+        StackTags.storeList(output, "tasks", list);
     }
-    @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.loadAdditional(tag, registries);
+    @Override protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input);
+        var registries = input.lookup();
         tasks.clear(); unresolvedTasks=new ListTag();
-        autoEnableNewSeeds=tag.getBoolean("autoEnableNewSeeds");seenSeeds.clear();
-        for(var raw:tag.getList("seenSeeds",Tag.TAG_STRING)) {var id=ResourceLocation.tryParse(raw.getAsString());if(id!=null) seenSeeds.add(id);}
-        for (var raw : tag.getList("tasks", Tag.TAG_COMPOUND)) {
+        autoEnableNewSeeds=input.getBooleanOr("autoEnableNewSeeds", false);seenSeeds.clear();
+        for (var id : input.listOrEmpty("seenSeeds", Identifier.CODEC)) seenSeeds.add(id);
+        for (var raw : StackTags.readList(input, "tasks")) {
             var e=(CompoundTag)raw;
-            var id=ResourceLocation.tryParse(e.getString("id"));
+            var id=Identifier.tryParse(e.getStringOr("id", ""));
             if (id==null || tasks.containsKey(id)) { unresolvedTasks.add(e.copy()); continue; }
             var t=new Task();
-            t.enabled=e.getBoolean("enabled");
-            t.target=e.contains("target") ? Math.max(-1,e.getLong("target")) : -1;
-            double work=e.getDouble("work");
+            t.enabled=e.getBooleanOr("enabled", false);
+            t.target=e.contains("target") ? Math.max(-1,e.getLongOr("target", 0L)) : -1;
+            double work=e.getDoubleOr("work", 0.0);
             t.progress=Double.isFinite(work) ? Math.max(0,work) : 0;
-            t.unresolvedBatch=StoredItemCounts.load(e.getList("batch",Tag.TAG_COMPOUND),t.pending,registries);
-            for (var item : e.getList("fractions",Tag.TAG_COMPOUND)) {
+            t.unresolvedBatch=StoredItemCounts.load(e.getListOrEmpty("batch"),t.pending,registries);
+            for (var item : e.getListOrEmpty("fractions")) {
                 var f=(CompoundTag)item;
-                var key=AEItemKey.fromTag(registries,f.getCompound("key"));
-                double fraction=f.getDouble("fraction");
+                var key=StackTags.readKey(registries,f.getCompoundOrEmpty("key"));
+                double fraction=f.getDoubleOr("fraction", 0.0);
                 if (key==null || !Double.isFinite(fraction) || t.fractions.containsKey(key)) t.unresolvedFractions.add(f.copy());
                 else t.fractions.put(key,Math.clamp(fraction,0,Math.nextDown(1.0)));
             }
@@ -321,7 +328,7 @@ public final class NetworkPlanter extends GridMachine {
     @Override public CompoundTag snapshot(int page, String search) {
         var tag = super.snapshot(page, ""); tag.putInt("unresolved",unresolvedCount()); tag.putBoolean("autoEnableNewSeeds",autoEnableNewSeeds); var grid = getMainNode().getGrid();
         var inventory = grid == null ? null : grid.getStorageService().getInventory().getAvailableStacks();
-        var owned = new LinkedHashMap<ResourceLocation, Cultivations.Entry>();
+        var owned = new LinkedHashMap<Identifier, Cultivations.Entry>();
         for (var drive : seedStores()) for (var key : drive.keys()) if (drive.count(key) > 0) {
             var crop = Cultivations.seed(key.toStack(1), (ServerLevel)level, worldPosition); if (crop != null) owned.put(crop.getId(), crop);
         }
@@ -332,7 +339,7 @@ public final class NetworkPlanter extends GridMachine {
         for (var crop : crops.subList(start, Math.min(start + 4, crops.size()))) {
             var t = tasks.getOrDefault(crop.getId(), new Task()); var row = new CompoundTag();
             row.putString("id", crop.getId().toString()); row.putString("name", crop.getDisplayName().getString());
-            row.put("seed", crop.seedStack().save(level.registryAccess())); row.put("output", crop.essenceStack().save(level.registryAccess()));
+            row.put("seed", StackTags.save(crop.seedStack(), level.registryAccess())); row.put("output", StackTags.save(crop.essenceStack(), level.registryAccess()));
             row.putLong("stock", inventory == null ? 0 : inventory.get(AEItemKey.of(crop.essenceStack())));
             var settings = t.failedGeneration == CropSources.generation() ? null : cycleSettings(crop.seedStack(), "preview cycle");
             String rowStatus=!t.enabled?"disabled":!structure.formed()?"unformed":grid==null || !getMainNode().isActive()?"offline":settings==null?"crop_error":Set.of("offline","unformed","disabled","crop_error").contains(t.status)?"waiting":t.status;

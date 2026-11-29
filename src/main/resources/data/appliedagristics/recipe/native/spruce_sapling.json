@@ -1,8 +1,6 @@
 {
   "type": "appliedagristics:planting",
-  "seed": {
-    "item": "minecraft:spruce_sapling"
-  },
+  "seed": "minecraft:spruce_sapling",
   "outputs": [
     {
       "id": "minecraft:spruce_log",

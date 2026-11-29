@@ -1,4 +1,8 @@
 package io.github.sudabake.appliedagristics.block;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.level.storage.ValueInput;
+
+import io.github.sudabake.appliedagristics.registry.StackTags;
 
 import appeng.api.config.Actionable;
 import appeng.api.networking.security.IActionSource;
@@ -63,28 +67,30 @@ public final class EssenceVault extends GridMachine implements IStorageProvider 
         storedTotal=0;
         for (long count:contents.values()) storedTotal+=Amounts.insertable(storedTotal,count);
         for (var raw:unresolved) {
-            long count=((CompoundTag)raw).getLong("count");
+            long count=((CompoundTag)raw).getLongOr("count", 0L);
             if (count>0) storedTotal+=Amounts.insertable(storedTotal,count);
         }
     }
     @Override public void step() { status=structure==null || !structure.formed() ? "unformed" : getMainNode().isActive() ? "online" : "offline"; }
-    @Override protected void saveAdditional(CompoundTag tag,HolderLookup.Provider registries) {
-        super.saveAdditional(tag,registries);
-        tag.putInt("priority",priority);
-        tag.put("essences",StoredItemCounts.save(contents,unresolved,registries));
+    @Override protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        var registries = level.registryAccess();
+        output.putInt("priority",priority);
+        StackTags.storeList(output, "essences", StoredItemCounts.save(contents,unresolved,registries));
     }
-    @Override protected void loadAdditional(CompoundTag tag,HolderLookup.Provider registries) {
-        super.loadAdditional(tag,registries);
-        priority=tag.getInt("priority");
+    @Override protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input);
+        var registries = input.lookup();
+        priority=input.getIntOr("priority", 0);
         contents.clear();
-        unresolved=StoredItemCounts.load(tag.getList("essences",Tag.TAG_COMPOUND),contents,registries);
+        unresolved=StoredItemCounts.load(StackTags.readList(input, "essences"),contents,registries);
         recount();
         if (structure != null) structure.refreshOutputOrder();
     }
     @Override public CompoundTag snapshot(int offset,String search) {
         var tag=super.snapshot(offset,search); tag.putInt("unresolved",unresolved.size()); var entries=List.copyOf(contents.entrySet());
         int start=Math.clamp(offset,0,Math.max(0,entries.size()-4)); var rows=new ListTag();
-        for (var entry:entries.subList(start,Math.min(start+4,entries.size()))) { var row=new CompoundTag(); row.put("item",entry.getKey().toStack(1).save(level.registryAccess())); row.putLong("count",entry.getValue()); rows.add(row); }
+        for (var entry:entries.subList(start,Math.min(start+4,entries.size()))) { var row=new CompoundTag(); row.put("item",StackTags.save(entry.getKey().toStack(1), level.registryAccess())); row.putLong("count",entry.getValue()); rows.add(row); }
         tag.put("rows",rows); tag.putInt("pages",Math.max(1,entries.size()-3)); tag.putInt("types",contents.size()); tag.putInt("priority",priority);
         tag.putLong("capacity",Balance.CROP_VAULT_CAPACITY.get());
         return tag;

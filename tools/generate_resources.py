@@ -112,7 +112,7 @@ for locale, index in [('zh_cn', 0), ('en_us', 1)]:
 write(f'data/{NS}/recipe/basic_farmland.json', {'type': 'minecraft:crafting_shapeless', 'category': 'misc',
     'ingredients': [{'item': 'minecraft:dirt'}, {'item': 'minecraft:wheat_seeds'}], 'result': {'id': 'minecraft:farmland', 'count': 1}})
 write('data/minecraft/tags/block/mineable/pickaxe.json', {'replace': False, 'values': [f'{NS}:{name}' for name in blocks]})
-write('pack.mcmeta', {'pack': {'pack_format': 34, 'description': 'Applied Agristics resources'}})
+write('pack.mcmeta', {'pack': {'min_format': [84, 0], 'max_format': [101, 1], 'description': 'Applied Agristics resources'}})
 
 # AE's own screen loader, generated background, toolbar, slots and upgrade panel.
 write('assets/ae2/screens/appliedagristics_machine_io.json', {
@@ -184,3 +184,5 @@ generate_essence(ROOT, write)
 # Keep the current registration placeholders and retired-recipe policy after the legacy generator.
 import runpy
 runpy.run_path(str(Path(__file__).with_name('generate_multiblock_resources.py')))
+
+runpy.run_path(str(Path(__file__).with_name("install_26_1_resources.py")), run_name="__main__")

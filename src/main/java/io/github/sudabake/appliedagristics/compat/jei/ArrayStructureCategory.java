@@ -1,4 +1,5 @@
 package io.github.sudabake.appliedagristics.compat.jei;
+import mezz.jei.api.gui.builder.ITooltipBuilder;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.sudabake.appliedagristics.Agristics;
@@ -17,7 +18,7 @@ import mezz.jei.api.helpers.IGuiHelper;
 import mezz.jei.api.recipe.*;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -76,19 +77,27 @@ public final class ArrayStructureCategory implements IRecipeCategory<String> {
         new IJeiInputHandler() {
           @Override
           public ScreenRectangle getArea() {
-            return new ScreenRectangle(0, 0, 150, 90);
+            return new ScreenRectangle(0, 0, 260, 112);
           }
 
           @Override
           public boolean handleInput(double x, double y, IJeiUserInput input) {
-            return input.getKey().getType() == InputConstants.Type.MOUSE
-                && input.getKey().getValue() == 0;
+            if (input.getKey().getType() != InputConstants.Type.MOUSE || input.getKey().getValue() != 0)
+              return false;
+            if (x < 150 && y < 90) return true;
+            if (y < 94 || y > 111) return false;
+            if (!input.isSimulate()) {
+              if (x < 69) scene.rotate();
+              else if (x < 167) scene.layer();
+              else ArrayGuide.open();
+            }
+            return true;
           }
 
           @Override
           public boolean handleMouseDragged(
               double x, double y, InputConstants.Key button, double dx, double dy) {
-            if (button.getType() != InputConstants.Type.MOUSE || button.getValue() != 0)
+            if (button.getType() != InputConstants.Type.MOUSE || button.getValue() != 0 || x >= 150 || y >= 90)
               return false;
             scene.drag(dx, dy);
             return true;
@@ -97,58 +106,43 @@ public final class ArrayStructureCategory implements IRecipeCategory<String> {
   }
 
   @Override
-  public List<Component> getTooltipStrings(
-      String recipe, IRecipeSlotsView slots, double x, double y) {
-    return x >= 0 && x < 150 && y >= 0 && y < 90
-        ? List.of(Component.translatable("jei.appliedagristics.drag_rotate"))
-        : List.of();
+  public void getTooltip(ITooltipBuilder tooltip, String recipe, IRecipeSlotsView slots, double x, double y) {
+    if (x >= 0 && x < 150 && y >= 0 && y < 90)
+      tooltip.add(Component.translatable("jei.appliedagristics.drag_rotate"));
   }
 
   @Override
   public void draw(
-      String recipe, IRecipeSlotsView slots, GuiGraphics g, double mouseX, double mouseY) {
+      String recipe, IRecipeSlotsView slots, GuiGraphicsExtractor g, double mouseX, double mouseY) {
     var font = Minecraft.getInstance().font;
     scene.draw(g, 0, 0, 150, 90);
     for (int i = 0; i < 6; i++)
-      g.drawString(
+      g.text(
           font,
           Component.translatable("jei.appliedagristics.array_line" + i),
           151,
           5 + i * 14,
-          0x404040,
+          0xFF404040,
           false);
     g.fill(1, 94, 68, 111, 0xff505966);
     g.fill(73, 94, 166, 111, 0xff505966);
     g.fill(171, 94, 259, 111, 0xff505966);
-    g.drawString(
-        font, Component.translatable("jei.appliedagristics.rotate"), 7, 99, 0xffffff, false);
+    g.text(
+        font, Component.translatable("jei.appliedagristics.rotate"), 7, 99, 0xFFffffff, false);
     var label =
         scene.selectedLayer() < 0
             ? Component.translatable("jei.appliedagristics.all_layers")
             : Component.translatable("jei.appliedagristics.layer", scene.selectedLayer() + 1);
-    g.drawString(font, label, 79, 99, 0xffffff, false);
-    g.drawString(
-        font, Component.translatable("jei.appliedagristics.guide"), 177, 99, 0xffffff, false);
-    g.drawString(
+    g.text(font, label, 79, 99, 0xFFffffff, false);
+    g.text(
+        font, Component.translatable("jei.appliedagristics.guide"), 177, 99, 0xFFffffff, false);
+    g.text(
         font,
         Component.translatable("jei.appliedagristics.example_materials"),
         5,
         115,
-        0x404040,
+        0xFF404040,
         false);
   }
 
-  @Override
-  public boolean handleInput(String recipe, double x, double y, InputConstants.Key input) {
-    if (input.getType() != InputConstants.Type.MOUSE
-        || input.getValue() != 0
-        || x < 0
-        || x > 260
-        || y < 94
-        || y > 111) return false;
-    if (x < 69) scene.rotate();
-    else if (x < 167) scene.layer();
-    else ArrayGuide.open();
-    return true;
-  }
 }

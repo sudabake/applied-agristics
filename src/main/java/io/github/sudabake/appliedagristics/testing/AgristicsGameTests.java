@@ -15,14 +15,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@PrefixGameTestTemplate(false)
 public final class AgristicsGameTests {
-    @GameTest(template = "empty", templateNamespace = Agristics.ID)
+    @AgristicsTest
     public static void earlyWaterAndPersistence(GameTestHelper h) {
         var pos = new BlockPos(1, 1, 1); h.setBlock(pos, Agristics.EARLY.get());
-        EarlyPlanter be = h.getBlockEntity(pos); var crop = Crops.all().getFirst();
+        EarlyPlanter be = h.getBlockEntity(pos, EarlyPlanter.class); var crop = Crops.all().getFirst();
         be.items.setStackInSlot(0, new ItemStack(crop.getSeedsItem())); be.items.setStackInSlot(1, new ItemStack(Blocks.FARMLAND));
         for (int i = 0; i < 9; i++) be.step();
         h.assertTrue(be.items.getStackInSlot(2).isEmpty(), "Dry cycle does not finish before ten seconds"); be.step();
@@ -34,24 +32,24 @@ public final class AgristicsGameTests {
         for (int slot = 2; slot < 11; slot++) be.items.setStackInSlot(slot, new ItemStack(crop.getEssenceItem(), 64));
         for (int i = 0; i < 10; i++) be.step();
         h.assertTrue(be.water.getFluidAmount() == 100 && be.items.getStackInSlot(2).getCount() == 64, "Blocked output must not consume water or produce");
-        var drop = new ItemStack(Agristics.EARLY.get()); be.saveToItem(drop, h.getLevel().registryAccess());
+        var drop = new ItemStack(Agristics.EARLY.get()); be.savePortableContents(drop, h.getLevel().registryAccess());
         var restored = new EarlyPlanter(be.getBlockPos(), be.getBlockState()); restored.setLevel(h.getLevel());
-        restored.loadWithComponents(drop.get(DataComponents.BLOCK_ENTITY_DATA).copyTag(), h.getLevel().registryAccess());
+        restored.loadWithComponents(TestSupport.input(drop.get(DataComponents.BLOCK_ENTITY_DATA).copyTagWithoutId(), h.getLevel().registryAccess()));
         h.assertTrue(restored.items.getStackInSlot(2).getCount() == 64 && restored.water.getFluidAmount() == 100, "Saved machine retains inventory and water");
         h.assertTrue(be.items.getStackInSlot(0).getCount() == 1, "Seed is preserved");
-        var saved = drop.get(DataComponents.BLOCK_ENTITY_DATA).copyTag();
-        h.assertTrue(saved.getList("pending", 10).equals(restored.saveWithFullMetadata(h.getLevel().registryAccess()).getList("pending", 10)), "Blocked random harvest survives save/load without rerolling");
+        var saved = drop.get(DataComponents.BLOCK_ENTITY_DATA).copyTagWithoutId();
+        h.assertTrue(saved.getListOrEmpty("pending").equals(restored.saveWithFullMetadata(h.getLevel().registryAccess()).getListOrEmpty("pending")), "Blocked random harvest survives save/load without rerolling");
         h.assertTrue(restored.items.getSlots() == 11, "Basic planter contains exactly two inputs and nine outputs");
         var bottom = restored.automation(Direction.DOWN);
-        h.assertTrue(bottom.getSlots() == 9 && bottom.extractItem(8, 1, true).getCount() == 1,
+        h.assertTrue(bottom.size() == 9 && TestSupport.extract(bottom, 8, 1, true).getCount() == 1,
             "Bottom automation exposes all nine output slots after reload");
-        h.assertTrue(restored.automation(Direction.UP).getSlots() == 2,
+        h.assertTrue(restored.automation(Direction.UP).size() == 2,
             "Other sides expose only the seed and soil inputs");
         h.succeed();
     }
-    @GameTest(template = "empty", templateNamespace = Agristics.ID)
+    @AgristicsTest
     public static void nativeHarvestRules(GameTestHelper h) {
-        var pos = new BlockPos(1, 1, 1); h.setBlock(pos, Agristics.EARLY.get()); EarlyPlanter be = h.getBlockEntity(pos);
+        var pos = new BlockPos(1, 1, 1); h.setBlock(pos, Agristics.EARLY.get()); EarlyPlanter be = h.getBlockEntity(pos, EarlyPlanter.class);
         for (var seed : java.util.List.of(Items.WHEAT_SEEDS, Items.CARROT, Items.POTATO, Items.BEETROOT_SEEDS, Items.MELON_SEEDS, Items.PUMPKIN_SEEDS)) {
             for (int i = 0; i < 11; i++) be.items.setStackInSlot(i, ItemStack.EMPTY);
             be.items.setStackInSlot(0, new ItemStack(seed)); be.items.setStackInSlot(1, new ItemStack(Blocks.FARMLAND));
@@ -61,7 +59,7 @@ public final class AgristicsGameTests {
         }
         if (net.neoforged.fml.ModList.get().isLoaded("farmersdelight")) {
             for (var id : java.util.List.of("cabbage_seeds", "tomato_seeds", "onion")) {
-                var seed = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("farmersdelight", id));
+                var seed = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.fromNamespaceAndPath("farmersdelight", id));
                 h.assertTrue(seed != Items.AIR, "Compatibility fixture seed exists: " + id);
                 for (int i = 0; i < 11; i++) be.items.setStackInSlot(i, ItemStack.EMPTY);
                 be.items.setStackInSlot(0, new ItemStack(seed)); be.items.setStackInSlot(1, new ItemStack(Blocks.FARMLAND));
@@ -86,7 +84,7 @@ public final class AgristicsGameTests {
         double oldChance = crop.getBaseSecondaryChance();
         try {
             config.set(1.0); secondary.set(true); crop.setBaseSecondaryChance(1.0);
-            var soil = new ItemStack(crop.getTier().getFarmland());
+            var soil = io.github.sudabake.appliedagristics.logic.Harvests.networkSoil(h.getLevel(), new ItemStack(crop.getSeedsItem()));
             var drops = io.github.sudabake.appliedagristics.logic.Harvests.harvest(h.getLevel(), be.getBlockPos(), new ItemStack(crop.getSeedsItem()), soil);
             h.assertTrue(drops.stream().anyMatch(d -> d.is(com.blakebr0.mysticalagriculture.init.ModItems.FERTILIZED_ESSENCE.get())), "Fertilizer follows upstream config");
             h.assertTrue(drops.stream().anyMatch(d -> d.is(crop.getSeedsItem()) && d.getCount() == 1), "Extra seed remains after replanting reserve");
@@ -99,21 +97,21 @@ public final class AgristicsGameTests {
         } finally { config.set(previous); secondary.set(oldSecondary); crop.setBaseSecondaryChance(oldChance); }
         h.succeed();
     }
-    @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+    @AgristicsTest(240)
     public static void ordinaryNetworkAndOwnedList(GameTestHelper h) {
         MultiblockScenarios.ordinaryOwnedList(h);
     }
-    @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+    @AgristicsTest(240)
     public static void networkReservationAndStockTarget(GameTestHelper h) {
         MultiblockScenarios.reservationAndTargets(h);
     }
-    @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+    @AgristicsTest(240)
     public static void networkUpgradesConversionAndTerminalStorage(GameTestHelper h) {
         MultiblockScenarios.modulesAndConversion(h);
     }
-    @GameTest(template = "empty", templateNamespace = Agristics.ID)
+    @AgristicsTest
     public static void basicCruxAndLargeBatches(GameTestHelper h) {
-        var pos = new BlockPos(1, 1, 1); h.setBlock(pos, Agristics.EARLY.get()); EarlyPlanter early = h.getBlockEntity(pos);
+        var pos = new BlockPos(1, 1, 1); h.setBlock(pos, Agristics.EARLY.get()); EarlyPlanter early = h.getBlockEntity(pos, EarlyPlanter.class);
         var crop = Crops.all().getFirst(); var original = crop.getCruxBlock();
         try {
             crop.setCruxBlock(() -> Blocks.DIAMOND_BLOCK);
@@ -131,30 +129,31 @@ public final class AgristicsGameTests {
             h.succeed();
         } finally { crop.setCruxBlock(original == null ? null : () -> original); }
     }
-    @GameTest(template = "empty", templateNamespace = Agristics.ID)
+    @AgristicsTest
     public static void craftingProgressionAndSafeMachineUpgrade(GameTestHelper h) {
-        var recipes = h.getLevel().getRecipeManager().getAllRecipesFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING);
+        var recipes = h.getLevel().getServer().getRecipeManager().recipeMap().byType(net.minecraft.world.item.crafting.RecipeType.CRAFTING);
         for (var id : java.util.List.of("early_planter", "seed_storage", "network_planter")) {
-            var recipe = recipes.stream().filter(r -> r.id().toString().equals(Agristics.ID + ":" + id)).findFirst().orElseThrow().value();
-            h.assertTrue(!recipe.isIncomplete(), "All progression ingredients are registered: " + id);
+            var recipe = recipes.stream().filter(r -> r.id().identifier().toString().equals(Agristics.ID + ":" + id)).findFirst().orElseThrow().value();
+            h.assertTrue(recipe.placementInfo().ingredients().stream().allMatch(ingredient -> ingredient.items().findAny().isPresent()), "All progression ingredients are registered: " + id);
         }
         for (var id : java.util.List.of("compact_altar", "essence_cell", "awakening_upgrade", "speed_upgrade", "parallel_upgrade", "seed_conversion_upgrade"))
-            h.assertTrue(recipes.stream().noneMatch(r -> r.id().toString().equals(Agristics.ID + ":" + id)), "Retired item has no new crafting recipe: " + id);
-        var recipe = (net.minecraft.world.item.crafting.ShapedRecipe)recipes.stream().filter(r -> r.id().toString().equals(Agristics.ID + ":network_planter")).findFirst().orElseThrow().value();
-        var stacks = new java.util.ArrayList<ItemStack>(); for (var ingredient : recipe.getIngredients()) stacks.add(ingredient.getItems()[0].copyWithCount(1));
+            h.assertTrue(recipes.stream().noneMatch(r -> r.id().identifier().toString().equals(Agristics.ID + ":" + id)), "Retired item has no new crafting recipe: " + id);
+        var upgrade = (io.github.sudabake.appliedagristics.logic.EmptyMachineRecipe) recipes.stream().filter(r -> r.id().identifier().toString().equals(Agristics.ID + ":network_planter")).findFirst().orElseThrow().value();
+        var recipe = upgrade.shape();
+        var stacks = new java.util.ArrayList<ItemStack>(); for (var ingredient : TestSupport.ingredients(upgrade)) stacks.add(ingredient.flatMap(value -> value.items().findFirst()).map(ItemStack::new).orElse(ItemStack.EMPTY));
         int machineSlot = -1; for (int i = 0; i < stacks.size(); i++) if (stacks.get(i).is(Agristics.EARLY.get().asItem())) machineSlot = i;
         h.assertTrue(machineSlot >= 0, "ME recipe uses the basic planter");
         var machineItem = stacks.get(machineSlot); var early = new EarlyPlanter(h.absolutePos(new BlockPos(1, 1, 1)), Agristics.EARLY.get().defaultBlockState()); early.setLevel(h.getLevel());
-        early.saveToItem(machineItem, h.getLevel().registryAccess());
+        early.savePortableContents(machineItem, h.getLevel().registryAccess());
         var input = net.minecraft.world.item.crafting.CraftingInput.of(recipe.getWidth(), recipe.getHeight(), stacks);
-        h.assertTrue(recipe.matches(input, h.getLevel()), "An empty placed-and-retrieved basic planter can be upgraded");
-        early.items.setStackInSlot(0, new ItemStack(Items.WHEAT_SEEDS)); early.saveToItem(machineItem, h.getLevel().registryAccess());
-        h.assertTrue(!recipe.matches(input, h.getLevel()), "Crafting cannot destroy seeds inside a basic planter");
-        early.items.setStackInSlot(0, ItemStack.EMPTY); early.water.fill(new FluidStack(Fluids.WATER, 100), FluidAction.EXECUTE); early.saveToItem(machineItem, h.getLevel().registryAccess());
-        h.assertTrue(!recipe.matches(input, h.getLevel()), "Crafting cannot destroy stored water");
+        h.assertTrue(upgrade.matches(input, h.getLevel()), "An empty placed-and-retrieved basic planter can be upgraded");
+        early.items.setStackInSlot(0, new ItemStack(Items.WHEAT_SEEDS)); early.savePortableContents(machineItem, h.getLevel().registryAccess());
+        h.assertTrue(!upgrade.matches(input, h.getLevel()), "Crafting cannot destroy seeds inside a basic planter");
+        early.items.setStackInSlot(0, ItemStack.EMPTY); early.water.fill(new FluidStack(Fluids.WATER, 100), FluidAction.EXECUTE); early.savePortableContents(machineItem, h.getLevel().registryAccess());
+        h.assertTrue(!upgrade.matches(input, h.getLevel()), "Crafting cannot destroy stored water");
         h.succeed();
     }
-    @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+    @AgristicsTest(240)
     public static void manyCropsBatchPerformance(GameTestHelper h) {
         MultiblockScenarios.manyCrops(h);
     }

@@ -1,5 +1,7 @@
 package io.github.sudabake.appliedagristics.logic;
 
+import io.github.sudabake.appliedagristics.registry.StackTags;
+
 import appeng.api.stacks.AEItemKey;
 import io.github.sudabake.appliedagristics.*;
 import java.util.*;
@@ -26,7 +28,7 @@ public final class PlantingCatalog {
   }
 
   public static ListTag serialize(ServerLevel level) {
-    return SERVER.computeIfAbsent(level.getRecipeManager(), ignored -> build(level)).copy();
+    return SERVER.computeIfAbsent(level.recipeAccess(), ignored -> build(level)).copy();
   }
 
   public static int clientVersion() {
@@ -46,7 +48,7 @@ public final class PlantingCatalog {
   public static void indexClient(HolderLookup.Provider registries) {
     var seeds = new HashSet<AEItemKey>();
     for (var raw : client) {
-      var seed = ItemStack.parseOptional(registries, ((CompoundTag) raw).getCompound("seed"));
+      var seed = StackTags.read(registries, ((CompoundTag) raw).getCompoundOrEmpty("seed"));
       if (!seed.isEmpty()) seeds.add(AEItemKey.of(seed));
     }
     clientSeeds = Set.copyOf(seeds);
@@ -60,11 +62,11 @@ public final class PlantingCatalog {
     var entries = new ArrayList<Entry>();
     for (var raw : client) {
       var entry = (CompoundTag) raw;
-      var seed = ItemStack.parseOptional(registries, entry.getCompound("seed"));
+      var seed = StackTags.read(registries, entry.getCompoundOrEmpty("seed"));
       if (seed.isEmpty()) continue;
       var outputs = new ArrayList<ItemStack>();
-      for (var output : entry.getList("outputs", Tag.TAG_COMPOUND)) {
-        var stack = ItemStack.parseOptional(registries, (CompoundTag) output);
+      for (var output : entry.getListOrEmpty("outputs")) {
+        var stack = StackTags.read(registries, (CompoundTag) output);
         if (!stack.isEmpty()) outputs.add(stack.copyWithCount(1));
       }
       entries.add(new Entry(seed, List.copyOf(outputs)));
@@ -81,15 +83,10 @@ public final class PlantingCatalog {
           || Crops.seed(stack) != null)
         candidates.put(AEItemKey.of(stack), stack);
     }
-    for (var holder : level.getRecipeManager().getAllRecipesFor(Agristics.PLANTING_TYPE.get())) {
-      var inputs = CropSources.probe("enumerate", holder.id().toString(), ItemStack.EMPTY,
-          () -> holder.value().seed().getItems());
+    for (var holder : level.recipeAccess().recipeMap().byType(Agristics.PLANTING_TYPE.get())) {
+      var inputs = CropSources.probe("enumerate", holder.id().identifier().toString(), ItemStack.EMPTY,
+          () -> holder.value().seed().items().map(ItemStack::new).toList());
       if (inputs != null) for (var stack : inputs) add(candidates, stack);
-    }
-    if (net.neoforged.fml.ModList.get().isLoaded("botanypots")) {
-      var botany = CropSources.probe("enumerate", "botanypots", ItemStack.EMPTY,
-          () -> io.github.sudabake.appliedagristics.compat.botany.BotanyCrops.seeds(level));
-      if (botany != null) for (var stack : botany) add(candidates, stack);
     }
     var imported = CropSources.probe("enumerate", "imported planting", ItemStack.EMPTY,
         () -> ImportedPlanting.seeds(level));
@@ -123,9 +120,9 @@ public final class PlantingCatalog {
       }
     }
     var entry = new CompoundTag();
-    entry.put("seed", seed.save(level.registryAccess()));
+    entry.put("seed", StackTags.save(seed, level.registryAccess()));
     var list = new ListTag();
-    for (var stack : outputs.values()) list.add(stack.save(level.registryAccess()));
+    for (var stack : outputs.values()) list.add(StackTags.save(stack, level.registryAccess()));
     entry.put("outputs", list);
     return entry;
   }

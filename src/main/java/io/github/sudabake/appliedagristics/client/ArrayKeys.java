@@ -14,10 +14,12 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import org.lwjgl.glfw.GLFW;
 
-@EventBusSubscriber(modid=Agristics.ID,value=Dist.CLIENT,bus=EventBusSubscriber.Bus.MOD)
+@EventBusSubscriber(modid=Agristics.ID,value=Dist.CLIENT)
 public final class ArrayKeys {
-    public static final KeyMapping STRUCTURE=new KeyMapping("key.appliedagristics.structure",KeyConflictContext.IN_GAME,InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_U,"key.categories.appliedagristics");
-    public static final KeyMapping GUIDE=new KeyMapping("key.appliedagristics.guide",KeyConflictContext.IN_GAME,InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_G,"key.categories.appliedagristics");
+    private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(
+            net.minecraft.resources.Identifier.fromNamespaceAndPath(Agristics.ID, "main"));
+    public static final KeyMapping STRUCTURE=new KeyMapping("key.appliedagristics.structure",KeyConflictContext.IN_GAME,InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_U,CATEGORY);
+    public static final KeyMapping GUIDE=new KeyMapping("key.appliedagristics.guide",KeyConflictContext.IN_GAME,InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_G,CATEGORY);
     @SubscribeEvent public static void register(RegisterKeyMappingsEvent event) { event.register(STRUCTURE);event.register(GUIDE);ArrayGuide.init(); }
     @EventBusSubscriber(modid=Agristics.ID,value=Dist.CLIENT)
     public static final class Events {

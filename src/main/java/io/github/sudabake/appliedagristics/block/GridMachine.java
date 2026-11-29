@@ -1,4 +1,9 @@
 package io.github.sudabake.appliedagristics.block;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
 
 import appeng.api.networking.*;
 import appeng.me.helpers.IGridConnectedBlockEntity;
@@ -23,7 +28,7 @@ public abstract class GridMachine extends MachineEntity implements IGridConnecte
     }
     public void ensureNode() {
         if (!ownsNode()) return;
-        if (!destroyed && !node.isReady() && level != null && !level.isClientSide) node.create(level, worldPosition);
+        if (!destroyed && !node.isReady() && level != null && !level.isClientSide()) node.create(level, worldPosition);
     }
     protected boolean ownsNode() { return true; }
     protected NetworkAccess accessModule() { return null; }
@@ -43,7 +48,12 @@ public abstract class GridMachine extends MachineEntity implements IGridConnecte
     @Override public void saveChanges() { setChanged(); }
     @Override public boolean networkMachine() { return true; }
     public void release() {
-        if (!destroyed) { unloadedNode = new CompoundTag(); node.saveToNBT(unloadedNode); node.destroy(); destroyed = true; }
+        if (destroyed) return;
+        var output = TagValueOutput.createWithoutContext(ProblemReporter.DISCARDING);
+        node.serialize(output);
+        unloadedNode = output.buildResult();
+        node.destroy();
+        destroyed = true;
     }
     @Override public void setRemoved() { release(); super.setRemoved(); }
     @Override public void onChunkUnloaded() { release(); super.onChunkUnloaded(); }
@@ -52,13 +62,13 @@ public abstract class GridMachine extends MachineEntity implements IGridConnecte
         reviveNode();
     }
     protected final void reviveNode() {
-        if (destroyed) { node = makeNode(); node.loadFromNBT(unloadedNode); destroyed = false; }
+        if (destroyed) { node = makeNode(); node.deserialize(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), unloadedNode)); destroyed = false; }
     }
-    @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.saveAdditional(tag, registries);
-        if (destroyed) tag.merge(unloadedNode); else node.saveToNBT(tag);
+    @Override protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        if (destroyed) output.store(unloadedNode); else node.serialize(output);
     }
-    @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-        super.loadAdditional(tag, registries); node.loadFromNBT(tag);
+    @Override protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input); node.deserialize(input);
     }
 }

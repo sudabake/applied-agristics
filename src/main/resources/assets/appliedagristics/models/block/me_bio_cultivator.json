@@ -2062,7 +2062,10 @@
     },
     "transparent": {
       "textures": {
-        "0": "appliedagristics:block/me_bio_cultivator",
+        "0": {
+          "sprite": "appliedagristics:block/me_bio_cultivator",
+          "force_translucent": true
+        },
         "particle": "appliedagristics:block/me_bio_cultivator"
       },
       "render_type": "minecraft:translucent",
@@ -2415,7 +2418,10 @@
       "flip_v": true,
       "automatic_culling": false,
       "emissive_ambient": false,
-      "render_type": "minecraft:solid"
+      "render_type": "minecraft:solid",
+      "textures": {
+        "0": "appliedagristics:block/me_bio_cells"
+      }
     }
   }
 }

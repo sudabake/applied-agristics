@@ -9,13 +9,11 @@ import io.github.sudabake.appliedagristics.biology.BioData;
 import io.github.sudabake.appliedagristics.block.*;
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.*;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@PrefixGameTestTemplate(false)
 public final class UIUnificationTests {
-  @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+  @AgristicsTest(240)
   public static void nativeMachinesAreChannelFreeAndMigrateOutputFaces(GameTestHelper h) {
     var f = PlanterFixture.install(h.getLevel(), h.absolutePos(new BlockPos(2, 1, 1)), true);
     var pos = f.power().above();
@@ -29,19 +27,19 @@ public final class UIUnificationTests {
           "Adjacent processor remains part of the same AE network");
       var saved = machine.saveWithFullMetadata(h.getLevel().registryAccess());
       saved.putIntArray("sides", new int[] {0, 1, 2, 3, 0, 2});
-      machine.loadWithComponents(saved, h.getLevel().registryAccess());
+      machine.loadWithComponents(TestSupport.input(saved, h.getLevel().registryAccess()));
       int[] expected = {1, 1, 3, 3, 1, 3};
-      var swab = BioData.withIdentity(Agristics.SAMPLER.get(), ResourceLocation.parse("minecraft:cow"));
+      var swab = BioData.withIdentity(Agristics.SAMPLER.get(), Identifier.parse("minecraft:cow"));
       for (var side : Direction.values()) {
         h.assertTrue(machine.sideMode(side.ordinal()) == expected[side.ordinal()],
             "Legacy output bits survive migration while every input face opens");
-        h.assertTrue(machine.automation(side).insertItem(0, swab, true).isEmpty()
+        h.assertTrue(TestSupport.insert(machine.automation(side), 0, swab, true).isEmpty()
             && machine.items.getStackInSlot(0).isEmpty(),
             "Every face accepts valid input and simulation is side-effect free");
       }
       machine.items.setStackInSlot(3, new ItemStack(Items.WHEAT));
-      h.assertTrue(machine.automation(Direction.DOWN).extractItem(3, 1, true).isEmpty()
-          && machine.automation(Direction.NORTH).extractItem(3, 1, true).is(Items.WHEAT),
+      h.assertTrue(TestSupport.extract(machine.automation(Direction.DOWN), 3, 1, true).isEmpty()
+          && TestSupport.extract(machine.automation(Direction.NORTH), 3, 1, true).is(Items.WHEAT),
           "Output permission controls extraction independently of input");
       var player = h.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
       player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
@@ -59,7 +57,7 @@ public final class UIUnificationTests {
     });
   }
 
-  @GameTest(template = "empty", templateNamespace = Agristics.ID, timeoutTicks = 240)
+  @AgristicsTest(240)
   public static void automaticCollectionGatesNetworkInsertionButKeepsExplicitRoutes(GameTestHelper h) {
     var f = PlanterFixture.install(h.getLevel(), h.absolutePos(new BlockPos(2, 1, 1)), true);
     h.runAtTickTime(100, () -> {
@@ -78,20 +76,20 @@ public final class UIUnificationTests {
           "Disabling again takes effect for subsequent inserts");
       bank.add(key, 2);
       bank.collect(h.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL));
-      h.assertTrue(bank.count(key) == 17 && !bank.snapshot(0, "").getBoolean("autoCollect"),
+      h.assertTrue(bank.count(key) == 17 && !bank.snapshot(0, "").getBooleanOr("autoCollect", false),
           "Direct produced seeds and manual collection work while automatic collection stays off");
       h.succeed();
     });
   }
 
-  @GameTest(template = "empty", templateNamespace = Agristics.ID)
+  @AgristicsTest
   public static void vanillaFilterKeepsBiologicalAndMysticalCrops(GameTestHelper h) {
     var f = PlanterFixture.install(h.getLevel(), h.absolutePos(new BlockPos(2, 1, 1)), true);
     f.seeds().add(AEItemKey.of(new ItemStack(Items.WHEAT_SEEDS)), 1);
     f.seeds().add(AEItemKey.of(new ItemStack(Crops.all().getFirst().getSeedsItem())), 1);
     f.seeds().add(AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(),
-        ResourceLocation.parse("minecraft:cow"))), 1);
-    var rows = f.controller().snapshot(0, "hide_ordinary").getList("rows", 10);
+        Identifier.parse("minecraft:cow"))), 1);
+    var rows = f.controller().snapshot(0, "hide_ordinary").getListOrEmpty("rows");
     h.assertTrue(rows.size() == 2, "Vanilla filter keeps MA and component-bearing biological seeds");
     h.succeed();
   }

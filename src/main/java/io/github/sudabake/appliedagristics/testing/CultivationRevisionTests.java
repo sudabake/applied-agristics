@@ -1,5 +1,7 @@
 package io.github.sudabake.appliedagristics.testing;
 
+import io.github.sudabake.appliedagristics.registry.StackTags;
+
 import appeng.api.stacks.AEItemKey;
 import appeng.core.definitions.AEItems;
 import io.github.sudabake.appliedagristics.*;
@@ -9,17 +11,15 @@ import io.github.sudabake.appliedagristics.logic.*;
 import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.gametest.framework.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@PrefixGameTestTemplate(false)
 public final class CultivationRevisionTests {
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void seedBankAutomaticallyCollectsNativeTrees(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
         h.runAtTickTime(100,()-> {
@@ -45,10 +45,10 @@ public final class CultivationRevisionTests {
             h.succeed();
         });
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void formedRotationPreservesNetworkClaimsAndDirections(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);
-        var seed=AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(),ResourceLocation.parse("minecraft:cow")));
+        var seed=AEItemKey.of(BioData.withIdentity(Agristics.BIO_SEED.get(),Identifier.parse("minecraft:cow")));
         f.seeds().add(seed,1);
         h.runAtTickTime(100,()-> {
             var a=f.controller();var id=Cultivations.id(seed.toStack(1),h.getLevel());a.configure(id,true,-1);a.step();
@@ -83,7 +83,7 @@ public final class CultivationRevisionTests {
         });
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void nativeTreesProduceNetLootAndCompletePreviews(GameTestHelper h) {
         for(var seedItem:List.of(Items.OAK_SAPLING,Items.SPRUCE_SAPLING,Items.BIRCH_SAPLING,Items.JUNGLE_SAPLING,
                 Items.ACACIA_SAPLING,Items.DARK_OAK_SAPLING,Items.CHERRY_SAPLING,Items.MANGROVE_PROPAGULE,
@@ -94,19 +94,19 @@ public final class CultivationRevisionTests {
             long logs=batch.getOrDefault(AEItemKey.of(source.product()),0L);
             h.assertTrue(logs>=64 && logs<=256,"Tree harvest yields one to four logs per completed cycle");
             h.assertTrue(batch.getOrDefault(AEItemKey.of(stack),0L)<=64 && ItemStack.isSameItemSameComponents(stack,before),"Retained saplings are untouched and never duplicated into every harvest");
-            var encoded=stack.save(h.getLevel().registryAccess());
-            h.assertTrue(Harvests.seed(ItemStack.parseOptional(h.getLevel().registryAccess(),(net.minecraft.nbt.CompoundTag)encoded),h.getLevel()),"Tree seed recognition survives serialization");
+            var encoded=StackTags.save(stack, h.getLevel().registryAccess());
+            h.assertTrue(Harvests.seed(StackTags.read(h.getLevel().registryAccess(),(net.minecraft.nbt.CompoundTag)encoded),h.getLevel()),"Tree seed recognition survives serialization");
         }
         var oak=CropSources.find(h.getLevel(),new ItemStack(Items.OAK_SAPLING));
         h.assertTrue(oak.previewOutputs(h.getLevel()).stream().anyMatch(stack->stack.is(Items.APPLE)),"Rare apple output appears without rolling a harvest");
         var catalog=PlantingCatalog.serialize(h.getLevel());
         var entry=catalog.stream().map(net.minecraft.nbt.CompoundTag.class::cast).filter(tag->
-                ItemStack.parseOptional(h.getLevel().registryAccess(),tag.getCompound("seed")).is(Items.OAK_SAPLING)).findFirst().orElseThrow();
-        h.assertTrue(entry.getList("outputs",10).size()>=3,"JEI lists saplings, logs and apples from the same definition");
+                StackTags.read(h.getLevel().registryAccess(),tag.getCompoundOrEmpty("seed")).is(Items.OAK_SAPLING)).findFirst().orElseThrow();
+        h.assertTrue(entry.getListOrEmpty("outputs").size()>=3,"JEI lists saplings, logs and apples from the same definition");
         h.succeed();
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void vanillaPlantCoverageAndNetReplanting(GameTestHelper h) {
         var plants=List.of(Items.WHEAT_SEEDS,Items.BEETROOT_SEEDS,Items.CARROT,Items.POTATO,Items.NETHER_WART,
                 Items.COCOA_BEANS,Items.SWEET_BERRIES,Items.MELON_SEEDS,Items.PUMPKIN_SEEDS,
@@ -124,15 +124,15 @@ public final class CultivationRevisionTests {
         h.succeed();
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    @AgristicsTest(240)
     public static void treePowerPreviewMatchesSettledPower(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),true);f.modules(4,4,false);
         var seed=AEItemKey.of(new ItemStack(Items.OAK_SAPLING));f.seeds().add(seed,256);
         h.runAtTickTime(100,()-> {
             var a=f.controller();a.configure(Cultivations.id(seed.toStack(1),h.getLevel()),true,-1);a.step();
-            var row=a.snapshot(0,"").getList("rows",10).getCompound(0);
-            h.assertTrue(Math.abs(row.getDouble("power")-2343.75)<.00001 && Math.abs(row.getDouble("requiredPower")-row.getDouble("power"))<.00001,"Tree actual cost and current power preview share the same batch limit");
-            h.assertTrue(Math.abs(row.getDouble("fullLoadPower")-5000)<.00001 && Math.abs(row.getDouble("nextSpeedPower")-row.getDouble("power"))<.00001,"Full-load explanation is separate and saturated upgrades do not invent extra demand");
+            var row=a.snapshot(0,"").getListOrEmpty("rows").getCompoundOrEmpty(0);
+            h.assertTrue(Math.abs(row.getDoubleOr("power", 0.0)-2343.75)<.00001 && Math.abs(row.getDoubleOr("requiredPower", 0.0)-row.getDoubleOr("power", 0.0))<.00001,"Tree actual cost and current power preview share the same batch limit");
+            h.assertTrue(Math.abs(row.getDoubleOr("fullLoadPower", 0.0)-5000)<.00001 && Math.abs(row.getDoubleOr("nextSpeedPower", 0.0)-row.getDoubleOr("power", 0.0))<.00001,"Full-load explanation is separate and saturated upgrades do not invent extra demand");
             // Test steady production after learning, rather than a few initial random samples.
             for(int warmup=0;warmup<Balance.LOOT_LEARNING_SAMPLES.get();warmup++)
                 Harvests.networkBatch(h.getLevel(),a.getBlockPos(),seed.toStack(1),64,new HashMap<>());
@@ -140,14 +140,14 @@ public final class CultivationRevisionTests {
             for(int step=0;step<400;step++) a.step();
             long produced=f.producedCount(logs)-before;
             h.assertTrue(Math.abs(produced-64000)<2000,"A hundred simulated seconds preserves approximately 640 logs per second");
-            com.mojang.logging.LogUtils.getLogger().info("TREE_YIELD_PROFILE simulatedTicks=2000 logs={} logsPerSecond={} power={}",produced,produced/100.0,row.getDouble("power"));
+            com.mojang.logging.LogUtils.getLogger().info("TREE_YIELD_PROFILE simulatedTicks=2000 logs={} logsPerSecond={} power={}",produced,produced/100.0,row.getDoubleOr("power", 0.0));
             h.succeed();
         });
     }
 
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void basicTreeHarvestRetainsSeedAndBlockedOutput(GameTestHelper h) {
-        var pos=new BlockPos(1,1,1);h.setBlock(pos,Agristics.EARLY.get());EarlyPlanter machine=h.getBlockEntity(pos);
+        var pos=new BlockPos(1,1,1);h.setBlock(pos,Agristics.EARLY.get());EarlyPlanter machine = h.getBlockEntity(pos, EarlyPlanter.class);
         machine.items.setStackInSlot(0,new ItemStack(Items.OAK_SAPLING));
         machine.items.setStackInSlot(1,new ItemStack(Blocks.FARMLAND));
         for(int slot=2;slot<11;slot++) machine.items.setStackInSlot(slot,new ItemStack(Items.STONE,64));
@@ -155,8 +155,8 @@ public final class CultivationRevisionTests {
         h.assertTrue(machine.items.getStackInSlot(0).is(Items.OAK_SAPLING) && machine.items.getStackInSlot(0).getCount()==1,
                 "A blocked basic tree harvest retains the planted sapling");
         var saved=machine.saveWithFullMetadata(h.getLevel().registryAccess());
-        var pending=saved.getList("pending",10).copy();machine.step();
-        h.assertTrue(machine.saveWithFullMetadata(h.getLevel().registryAccess()).getList("pending",10).equals(pending),"Blocked output does not reroll or mutate the paid harvest");
+        var pending=saved.getListOrEmpty("pending").copy();machine.step();
+        h.assertTrue(machine.saveWithFullMetadata(h.getLevel().registryAccess()).getListOrEmpty("pending").equals(pending),"Blocked output does not reroll or mutate the paid harvest");
         for(int slot=2;slot<11;slot++) machine.items.setStackInSlot(slot,ItemStack.EMPTY);
         machine.step();int logs=0;
         for(int slot=2;slot<11;slot++) if(machine.items.getStackInSlot(slot).is(Items.OAK_LOG)) logs+=machine.items.getStackInSlot(slot).getCount();

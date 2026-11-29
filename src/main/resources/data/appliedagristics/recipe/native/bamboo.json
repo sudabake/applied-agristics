@@ -1,8 +1,6 @@
 {
   "type": "appliedagristics:planting",
-  "seed": {
-    "item": "minecraft:bamboo"
-  },
+  "seed": "minecraft:bamboo",
   "outputs": [
     {
       "id": "minecraft:bamboo",

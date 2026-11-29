@@ -8,5 +8,5 @@ import net.neoforged.fml.common.EventBusSubscriber;
 
 @EventBusSubscriber(modid=Agristics.ID,value=Dist.CLIENT)
 public final class ClientCropReload {
-    @SubscribeEvent public static void recipes(net.neoforged.neoforge.client.event.RecipesUpdatedEvent event) { CropSources.invalidate(); }
+    @SubscribeEvent public static void recipes(net.neoforged.neoforge.client.event.RecipesReceivedEvent event) { CropSources.invalidate(); }
 }

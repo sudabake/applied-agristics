@@ -30,13 +30,13 @@ public class MachineBlock extends BaseEntityBlock {
         super(properties); this.kind = kind;
         registerDefaultState(stateDefinition.any().setValue(PlanterPartBlock.FORMED, false).setValue(facingProperty(), Direction.NORTH).setValue(PlanterPartBlock.CELL,0));
     }
-    protected net.minecraft.world.level.block.state.properties.DirectionProperty facingProperty() { return PlanterPartBlock.FACING; }
+    protected net.minecraft.world.level.block.state.properties.EnumProperty<Direction> facingProperty() { return PlanterPartBlock.FACING; }
     public static MachineBlock create(Kind kind,Properties properties) {
         return kind==Kind.ACCESS || kind==Kind.INPUT_PORT || kind==Kind.OUTPUT_PORT ? new SixWay(kind,properties) : new MachineBlock(kind,properties);
     }
     private static final class SixWay extends MachineBlock {
         private SixWay(Kind kind,Properties properties) { super(kind,properties); }
-        @Override protected net.minecraft.world.level.block.state.properties.DirectionProperty facingProperty() { return net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING; }
+        @Override protected net.minecraft.world.level.block.state.properties.EnumProperty<Direction> facingProperty() { return net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING; }
     }
     @Override protected void createBlockStateDefinition(net.minecraft.world.level.block.state.StateDefinition.Builder<Block, BlockState> builder) { builder.add(PlanterPartBlock.FORMED, facingProperty(), PlanterPartBlock.CELL); }
     @Override public BlockState getStateForPlacement(net.minecraft.world.item.context.BlockPlaceContext context) {
@@ -56,7 +56,7 @@ public class MachineBlock extends BaseEntityBlock {
         return switch (kind) { case EARLY -> new EarlyPlanter(pos, state); case SEEDS -> new SeedStorage(pos, state); case NETWORK -> new NetworkPlanter(pos, state); case ACCESS -> new NetworkAccess(pos,state); case ME_INFUSION -> new MEInfusionAltar(pos,state); case INPUT_PORT -> new ItemPort(pos,state,true); case OUTPUT_PORT -> new ItemPort(pos,state,false); case ESSENCE_VAULT -> new EssenceVault(pos,state); case ME_BIO -> new MEBioCultivator(pos,state); };
     }
     @Override public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
-        return level.isClientSide ? null : (world, pos, blockState, entity) -> {
+        return level.isClientSide() ? null : (world, pos, blockState, entity) -> {
             if (entity instanceof MachineEntity machine) {
                 if (machine instanceof GridMachine grid) grid.ensureNode();
                 int interval = machine instanceof AEProcessingMachine ? 1 : machine instanceof NetworkPlanter ? 5 : 20;
@@ -67,32 +67,32 @@ public class MachineBlock extends BaseEntityBlock {
     @Override protected net.minecraft.world.phys.shapes.VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, net.minecraft.world.phys.shapes.CollisionContext context) {
         return MachineShapes.get(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(this).getPath(),PlanterOrientation.facing(state),state.getValue(PlanterPartBlock.FORMED));
     }
-    @Override protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+    @Override protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
         if ((kind==Kind.ME_INFUSION || kind==Kind.ME_BIO) && stack.is(appeng.core.definitions.AEItems.SPEED_CARD.asItem())) {
-            if (level.getBlockEntity(pos) instanceof AEProcessingMachine altar && altar.insertAcceleration(stack,level.isClientSide)) {
-                if (!level.isClientSide) stack.consume(1,player);
+            if (level.getBlockEntity(pos) instanceof AEProcessingMachine altar && altar.insertAcceleration(stack,level.isClientSide())) {
+                if (!level.isClientSide()) stack.consume(1,player);
             }
-            return ItemInteractionResult.sidedSuccess(level.isClientSide);
+            return (level.isClientSide() ? InteractionResult.SUCCESS : InteractionResult.SUCCESS_SERVER);
         }
-        if (kind == Kind.EARLY && FluidUtil.interactWithFluidHandler(player, hand, level, pos, hit.getDirection())) return ItemInteractionResult.sidedSuccess(level.isClientSide);
-        return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        if (kind == Kind.EARLY && FluidUtil.interactWithFluidHandler(player, hand, level, pos, hit.getDirection())) return (level.isClientSide() ? InteractionResult.SUCCESS : InteractionResult.SUCCESS_SERVER);
+        return InteractionResult.TRY_WITH_EMPTY_HAND;
     }
     @net.neoforged.bus.api.SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
     public static void allowAccelerationInteraction(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
         var player = event.getEntity();
         if (!player.isSecondaryUseActive() || player.isSpectator() || !player.mayBuild()
-            || event.getUseBlock() == net.neoforged.neoforge.common.util.TriState.FALSE
+            || event.getUseBlock() == net.minecraft.util.TriState.FALSE
             || !event.getItemStack().is(appeng.core.definitions.AEItems.SPEED_CARD.asItem())
             || !event.getLevel().mayInteract(player, event.getPos())) return;
         if (event.getLevel().getBlockEntity(event.getPos()) instanceof AEProcessingMachine) {
             // Sneaking normally skips useItemOn. Keep the existing insertion and slot limits.
-            event.setUseBlock(net.neoforged.neoforge.common.util.TriState.TRUE);
+            event.setUseBlock(net.minecraft.util.TriState.TRUE);
         }
     }
     @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
         if (kind==Kind.ACCESS) return InteractionResult.PASS;
-        if (!level.isClientSide && player instanceof ServerPlayer server && level.getBlockEntity(pos) instanceof MachineEntity machine) machine.open(server);
-        return InteractionResult.sidedSuccess(level.isClientSide);
+        if (!level.isClientSide() && player instanceof ServerPlayer server && level.getBlockEntity(pos) instanceof MachineEntity machine) machine.open(server);
+        return (level.isClientSide() ? InteractionResult.SUCCESS : InteractionResult.SUCCESS_SERVER);
     }
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
@@ -100,30 +100,28 @@ public class MachineBlock extends BaseEntityBlock {
     }
     @Override protected List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
         var stack = new ItemStack(kind==Kind.SEEDS ? Agristics.SEEDS.get() : this);
-        if (preservesContents() && params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof MachineEntity be) be.saveToItem(stack, params.getLevel().registryAccess());
+        if (preservesContents() && params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof MachineEntity be) be.savePortableContents(stack, params.getLevel().registryAccess());
         return List.of(stack);
     }
     @Override public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
         // Creative breaking skips normal loot; keep the two portable storages intact there too.
-        if (!level.isClientSide && player.isCreative() && preservesContents() && level.getBlockEntity(pos) instanceof MachineEntity machine) {
+        if (!level.isClientSide() && player.isCreative() && preservesContents() && level.getBlockEntity(pos) instanceof MachineEntity machine) {
             var stack=new ItemStack(kind==Kind.SEEDS ? Agristics.SEEDS.get() : this);
-            machine.saveToItem(stack,level.registryAccess());
+            machine.savePortableContents(stack,level.registryAccess());
             Block.popResource(level,pos,stack);
         }
         return super.playerWillDestroy(level,pos,state,player);
     }
-    @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState replacement, boolean moving) {
-        if (!state.is(replacement.getBlock()) && !level.isClientSide && !preservesContents() && level.getBlockEntity(pos) instanceof MachineEntity machine)
-            machine.dropContents();
-        if (!state.is(replacement.getBlock())) io.github.sudabake.appliedagristics.multiblock.PlanterStructure.changed(level,pos);
-        if (!state.is(replacement.getBlock()) && level.getBlockEntity(pos) instanceof GridMachine grid) grid.release();
-        super.onRemove(state, level, pos, replacement, moving);
+    @Override protected void affectNeighborsAfterRemoval(
+            BlockState state, net.minecraft.server.level.ServerLevel level, BlockPos pos, boolean moving) {
+        io.github.sudabake.appliedagristics.multiblock.PlanterStructure.changed(level, pos);
+        super.affectNeighborsAfterRemoval(state, level, pos, moving);
     }
     @Override protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState previous, boolean moving) {
         super.onPlace(state,level,pos,previous,moving);
         if (!state.is(previous.getBlock())) io.github.sudabake.appliedagristics.multiblock.PlanterStructure.changed(level,pos);
     }
-    @Override protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, BlockPos source, boolean moving) {
-        io.github.sudabake.appliedagristics.multiblock.PlanterStructure.changed(level,source);
+    @Override protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, net.minecraft.world.level.redstone.Orientation orientation, boolean moving) {
+        io.github.sudabake.appliedagristics.multiblock.PlanterStructure.changed(level,pos);
     }
 }

@@ -1,8 +1,6 @@
 {
   "type": "appliedagristics:planting",
-  "seed": {
-    "item": "minecraft:oak_sapling"
-  },
+  "seed": "minecraft:oak_sapling",
   "outputs": [
     {
       "id": "minecraft:oak_log",

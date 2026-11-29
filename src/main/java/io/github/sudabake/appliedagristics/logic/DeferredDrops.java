@@ -1,4 +1,8 @@
 package io.github.sudabake.appliedagristics.logic;
+import net.minecraft.world.level.saveddata.SavedDataType;
+import net.minecraft.resources.Identifier;
+
+import io.github.sudabake.appliedagristics.registry.StackTags;
 
 import appeng.api.stacks.AEItemKey;
 import io.github.sudabake.appliedagristics.Agristics;
@@ -18,7 +22,9 @@ import java.util.*;
 public final class DeferredDrops extends SavedData {
     public static final String NAME="appliedagristics_deferred_drops";
     public static final int STACK_BUDGET=16,NEARBY_LIMIT=64;
-    private static final Factory<DeferredDrops> FACTORY=new Factory<>(DeferredDrops::new,DeferredDrops::load);
+    private static final SavedDataType<DeferredDrops> TYPE = new SavedDataType<>(
+            Identifier.withDefaultNamespace(NAME), DeferredDrops::new,
+            CompoundTag.CODEC.xmap(DeferredDrops::load, data -> data.save(new CompoundTag())));
     private static final class Pending {
         final CompoundTag key;
         final CompoundTag original;
@@ -27,7 +33,7 @@ public final class DeferredDrops extends SavedData {
             this.key=key.copy(); this.count=count; original=new CompoundTag();
         }
         Pending(CompoundTag entry) {
-            original=entry.copy(); key=entry.getCompound("key").copy(); count=entry.getLong("count");
+            original=entry.copy(); key=entry.getCompoundOrEmpty("key").copy(); count=entry.getLongOr("count", 0L);
         }
     }
     private record Site(BlockPos pos,List<Pending> stacks) {}
@@ -35,10 +41,10 @@ public final class DeferredDrops extends SavedData {
     private int cursor;
     private ListTag recoveries=new ListTag();
 
-    public static DeferredDrops get(ServerLevel level) { return level.getDataStorage().computeIfAbsent(FACTORY,NAME); }
+    public static DeferredDrops get(ServerLevel level) { return level.getDataStorage().computeIfAbsent(TYPE); }
     public void enqueue(ServerLevel level,BlockPos pos,Map<AEItemKey,Long> amounts) {
         var stacks=new ArrayList<Pending>();
-        amounts.forEach((key,count)->{if(count>0) stacks.add(new Pending(key.toTag(level.registryAccess()),count));});
+        amounts.forEach((key,count)->{if(count>0) stacks.add(new Pending(StackTags.key(key, level.registryAccess()),count));});
         if(stacks.isEmpty()) return;
         sites.add(new Site(pos.immutable(),stacks));setDirty();
         drain(level);
@@ -49,7 +55,7 @@ public final class DeferredDrops extends SavedData {
         var invalid=new ListTag();
         for (var raw:entries) {
             var entry=(CompoundTag)raw;
-            if (entry.getLong("count")>0 && entry.contains("key",Tag.TAG_COMPOUND))
+            if (entry.getLongOr("count", 0L)>0 && entry.getCompound("key").isPresent())
                 stacks.add(new Pending(entry));
             else invalid.add(entry.copy());
         }
@@ -72,7 +78,7 @@ public final class DeferredDrops extends SavedData {
             var iterator=site.stacks.iterator();
             while(iterator.hasNext() && budget>0 && nearby<NEARBY_LIMIT) {
                 var pending=iterator.next();
-                var key=AEItemKey.fromTag(level.registryAccess(),pending.key);
+                var key=StackTags.readKey(level.registryAccess(),pending.key);
                 // Preserve the serialized key while its mod is absent; never silently discard its count.
                 if(key==null || key.toStack(1).isEmpty()) continue;
                 while(pending.count>0 && budget>0 && nearby<NEARBY_LIMIT) {
@@ -88,30 +94,30 @@ public final class DeferredDrops extends SavedData {
         }
     }
     public long queuedAt(BlockPos pos,AEItemKey key,HolderLookup.Provider registries) {
-        long total=0;var tag=key.toTag(registries);
+        long total=0;var tag=StackTags.key(key, registries);
         for(var site:sites) if(site.pos.equals(pos)) for(var entry:site.stacks) if(entry.key.equals(tag)) total=Math.addExact(total,entry.count);
         return total;
     }
     @SubscribeEvent public static void tick(LevelTickEvent.Post event) {
         if(event.getLevel() instanceof ServerLevel level && level.getGameTime()%5==0) {
-            var data=level.getDataStorage().get(FACTORY,NAME);
+            var data=level.getDataStorage().get(TYPE);
             if(data!=null && !data.sites.isEmpty()) data.drain(level);
         }
     }
-    public static DeferredDrops load(CompoundTag tag,HolderLookup.Provider registries) {
+    public static DeferredDrops load(CompoundTag tag) {
         var data=new DeferredDrops();
-        data.recoveries=tag.getList("recoveries",Tag.TAG_COMPOUND).copy();
-        for(var raw:tag.getList("sites",Tag.TAG_COMPOUND)) {
+        data.recoveries=tag.getListOrEmpty("recoveries").copy();
+        for(var raw:tag.getListOrEmpty("sites")) {
             var site=(CompoundTag)raw;var stacks=new ArrayList<Pending>();
-            for(var value:site.getList("stacks",Tag.TAG_COMPOUND)) {
-                var entry=(CompoundTag)value;long count=entry.getLong("count");
+            for(var value:site.getListOrEmpty("stacks")) {
+                var entry=(CompoundTag)value;long count=entry.getLongOr("count", 0L);
                 if(count>0) stacks.add(new Pending(entry));
             }
-            if(!stacks.isEmpty()) data.sites.add(new Site(BlockPos.of(site.getLong("pos")),stacks));
+            if(!stacks.isEmpty()) data.sites.add(new Site(BlockPos.of(site.getLongOr("pos", 0L)),stacks));
         }
         return data;
     }
-    @Override public CompoundTag save(CompoundTag tag,HolderLookup.Provider registries) {
+    private CompoundTag save(CompoundTag tag) {
         var saved=new ListTag();
         for(var site:sites) {
             var entry=new CompoundTag();entry.putLong("pos",site.pos.asLong());var stacks=new ListTag();

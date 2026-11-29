@@ -1,4 +1,8 @@
 package io.github.sudabake.appliedagristics.block;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.level.storage.ValueInput;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
 
 import appeng.api.config.Actionable;
 import appeng.api.networking.security.IActionSource;
@@ -98,17 +102,8 @@ public final class ItemPort extends GridMachine implements SeedBank, IStoragePro
     }
     public void toggleAutoOutput() { if (!input) { autoOutput=!autoOutput; setChanged(); exportToFront(); } }
     public Direction outputFace() { return PlanterOrientation.front(getBlockState()); }
-    public IItemHandler automation(Direction side) {
-        return new IItemHandler() {
-            @Override public int getSlots() { return items.getSlots(); }
-            @Override public ItemStack getStackInSlot(int slot) { return items.getStackInSlot(slot); }
-            @Override public int getSlotLimit(int slot) { return items.getSlotLimit(slot); }
-            @Override public boolean isItemValid(int slot,ItemStack stack) { return input && valid(slot,stack); }
-            @Override public ItemStack insertItem(int slot,ItemStack stack,boolean simulate) { return isItemValid(slot,stack) ? items.insertItem(slot,stack,simulate) : stack; }
-            @Override public ItemStack extractItem(int slot,int amount,boolean simulate) {
-                return items.extractItem(slot,amount,simulate);
-            }
-        };
+    public ResourceHandler<ItemResource> automation(Direction side) {
+        return automationSlots(0, items.getSlots(), (slot, stack) -> input && valid(slot, stack), slot -> true);
     }
     @Override public void step() {
         if (structure==null || !structure.formed()) { status="unformed"; return; }
@@ -119,25 +114,22 @@ public final class ItemPort extends GridMachine implements SeedBank, IStoragePro
         if (input || !autoOutput || structure==null || !structure.formed() || !getMainNode().isActive()) return;
         var side=outputFace(); var pos=worldPosition.relative(side);
         if (!level.hasChunkAt(pos) || PlanterStructure.ownerAt(level,pos)==structure) return;
-        var adjacent=level.getCapability(Capabilities.ItemHandler.BLOCK,pos,side.getOpposite());
+        var adjacent=level.getCapability(Capabilities.Item.BLOCK,pos,side.getOpposite());
         if (adjacent!=null) push(adjacent);
     }
-    private void push(IItemHandler target) {
-        for (int i=0;i<items.getSlots();i++) {
-            var offered=items.getStackInSlot(i);
-            if (offered.isEmpty()) continue;
-            var key=AEItemKey.of(offered);
-            var rest=net.neoforged.neoforge.items.ItemHandlerHelper.insertItemStacked(target,offered.copy(),false);
-            int accepted=offered.getCount()-rest.getCount();
-            if (accepted>0) {
-                items.extractItem(i,accepted,false);
-                storedItemsChanged(key,-accepted);
-            }
+    private void push(ResourceHandler<ItemResource> target) {
+        var source = automation(outputFace());
+        for (int slot = 0; slot < source.size(); slot++) {
+            var stack = items.getStackInSlot(slot);
+            if (stack.isEmpty()) continue;
+            var key = AEItemKey.of(stack);
+            int accepted = transferTo(source, slot, target, true);
+            if (accepted > 0) storedItemsChanged(key, -accepted);
         }
     }
-    @Override protected void saveAdditional(CompoundTag tag,HolderLookup.Provider registries) { super.saveAdditional(tag,registries); tag.putBoolean("autoOutput",autoOutput); }
-    @Override protected void loadAdditional(CompoundTag tag,HolderLookup.Provider registries) {
-        super.loadAdditional(tag,registries); leases.clear(); autoOutput=!input && tag.getBoolean("autoOutput");
+    @Override protected void saveAdditional(ValueOutput output) { super.saveAdditional(output); output.putBoolean("autoOutput",autoOutput); }
+    @Override protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input); leases.clear(); autoOutput=!this.input && input.getBooleanOr("autoOutput", false);
     }
     @Override public CompoundTag snapshot(int page,String search) {
         var tag=super.snapshot(page,search); tag.putBoolean("autoOutput",autoOutput); tag.putBoolean("inputPort",input);

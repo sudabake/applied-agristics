@@ -41,7 +41,10 @@ def usage(assets):
             for key,item in value.items():
                 if key in ('parent','model') and isinstance(item,str) and item.startswith(NS+':'):model(item.split(':',1)[1])
                 elif key=='textures' and isinstance(item,dict):
-                    textures.update(t.split(':',1)[1] for t in item.values() if isinstance(t,str) and t.startswith(NS+':'))
+                    for texture in item.values():
+                        sprite = texture.get('sprite') if isinstance(texture, dict) else texture
+                        if isinstance(sprite, str) and sprite.startswith(NS + ':'):
+                            textures.add(sprite.split(':', 1)[1])
                 else:visit(item)
         elif isinstance(value,list):
             for item in value:visit(item)

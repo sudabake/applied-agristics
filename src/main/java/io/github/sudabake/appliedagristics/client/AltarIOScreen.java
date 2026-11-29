@@ -1,4 +1,6 @@
 package io.github.sudabake.appliedagristics.client;
+import appeng.util.Icon;
+import appeng.client.gui.style.Blitter;
 
 import appeng.api.orientation.BlockOrientation;
 import appeng.api.orientation.RelativeSide;
@@ -8,7 +10,7 @@ import appeng.client.gui.widgets.*;
 import io.github.sudabake.appliedagristics.menu.MachineMenu;
 import java.util.List;
 import java.util.Locale;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -28,7 +30,7 @@ public final class AltarIOScreen<P extends AEBaseScreen<MachineMenu>> extends AE
 
     private Direction absoluteSide(RelativeSide side) {
         // The client menu can own a placeholder entity whose default facing is unrelated to the host.
-        var front = Direction.byName(menu.state.getString("facing"));
+        var front = Direction.byName(menu.state.getStringOr("facing", ""));
         return BlockOrientation.get(front == null ? Direction.NORTH : front).getSide(side);
     }
 
@@ -41,7 +43,7 @@ public final class AltarIOScreen<P extends AEBaseScreen<MachineMenu>> extends AE
         }
 
         private int mode() {
-            var modes = menu.state.getIntArray("sides");
+            var modes = menu.state.getIntArray("sides").orElseGet(() -> new int[0]);
             return modes.length == 6 ? modes[absoluteSide(relative).ordinal()] : 0;
         }
 
@@ -60,13 +62,13 @@ public final class AltarIOScreen<P extends AEBaseScreen<MachineMenu>> extends AE
             return (mode() & 2) != 0 ? Icon.ACCESS_READ : Icon.INVALID;
         }
 
-        @Override public void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        @Override public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             int yOffset = isHovered() ? 1 : 0;
             var background = isHovered() ? Icon.TOOLBAR_BUTTON_BACKGROUND_HOVER
                 : (mode() & 2) != 0 ? Icon.TOOLBAR_BUTTON_BACKGROUND_FOCUS : Icon.TOOLBAR_BUTTON_BACKGROUND;
-            background.getBlitter().dest(getX()-1, getY()+yOffset, 18, 20).zOffset(2).blit(graphics);
+            Blitter.icon(background).dest(getX()-1, getY()+yOffset, 18, 20).blit(graphics);
             var stack = neighbor();
-            if (!stack.isEmpty()) graphics.renderItem(stack, getX(), getY()+1+yOffset, 0, 3);
+            if (!stack.isEmpty()) graphics.item(stack, getX(), getY()+1+yOffset);
         }
 
         @Override public List<Component> getTooltipMessage() {

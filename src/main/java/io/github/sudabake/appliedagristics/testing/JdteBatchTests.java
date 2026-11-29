@@ -8,17 +8,15 @@ import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.items.*;
 
-@PrefixGameTestTemplate(false)
 public final class JdteBatchTests {
   private static Object call(Object host, String name, Object... args) throws ReflectiveOperationException {
     for (var method : host.getClass().getDeclaredMethods()) {
@@ -37,11 +35,11 @@ public final class JdteBatchTests {
   }
 
   private static Object host(GameTestHelper h, String name, int x) {
-    var block = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("jdte:" + name));
+    var block = BuiltInRegistries.BLOCK.getValue(Identifier.parse("jdte:" + name));
     h.assertTrue(block != Blocks.AIR, "Real JDTE greenhouse is registered");
     var pos = new BlockPos(x, 1, 1);
     h.setBlock(pos, block);
-    return h.getBlockEntity(pos);
+    return h.getBlockEntity(pos, net.minecraft.world.level.block.entity.BlockEntity.class);
   }
 
   private static Object definition(ItemStack seed) throws ReflectiveOperationException {
@@ -71,7 +69,7 @@ public final class JdteBatchTests {
     return drops.stream().filter(stack -> stack.is(item)).mapToInt(ItemStack::getCount).sum();
   }
 
-  @GameTest(template = "empty", templateNamespace = Agristics.ID)
+  @AgristicsTest
   public static void biologicalCropsUseNativeBatchesInBothGreenhouses(GameTestHelper h) {
     if (!ModList.get().isLoaded("jdte")) { h.succeed(); return; }
     double chance = Balance.FALLBACK_SEED_CHANCE.get();
@@ -81,7 +79,7 @@ public final class JdteBatchTests {
         var machine = host(h, name, x++);
         h.assertTrue(machine instanceof JdteBiologicalCrops.BatchHost, "Native sampler hook is applied");
         for (var species : List.of("minecraft:cow", "minecraft:chicken")) {
-          var identity = ResourceLocation.parse(species);
+          var identity = Identifier.parse(species);
           var seed = BioData.withIdentity(Agristics.BIO_SEED.get(), identity);
           var definition = definition(seed);
           h.assertTrue(definition instanceof JdteBiologicalCrops.Definition
@@ -127,7 +125,7 @@ public final class JdteBatchTests {
         call(host, "currentProductionSettings"), List.of(host), new int[] {0});
   }
 
-  @GameTest(template = "empty", templateNamespace = Agristics.ID)
+  @AgristicsTest
   public static void nativeSettlementPaysForRealOutputAndStopsWhenBlocked(GameTestHelper h) {
     if (!ModList.get().isLoaded("jdte")) { h.succeed(); return; }
     double chance = Balance.FALLBACK_SEED_CHANCE.get();
@@ -136,14 +134,14 @@ public final class JdteBatchTests {
       int x = 1;
       for (var name : List.of("greenhouse", "large_greenhouse")) {
         var machine = host(h, name, x++);
-        var seed = BioData.withIdentity(Agristics.BIO_SEED.get(), ResourceLocation.parse("minecraft:cow"));
+        var seed = BioData.withIdentity(Agristics.BIO_SEED.get(), Identifier.parse("minecraft:cow"));
         var definition = definition(seed);
         var inventory = (IItemHandlerModifiable) field(machine, "itemHandler");
         inventory.setStackInSlot(0, seed.copyWithCount(64));
         var outputs = (IItemHandler) field(machine, "internalOutputHandler");
         var energy = (IEnergyStorage) call(machine, "getEnergyStorage");
         var tank = (IFluidHandler) call(machine, "getFluidTank");
-        var fluid = BuiltInRegistries.FLUID.get(ResourceLocation.parse("justdirethings:time_fluid_source"));
+        var fluid = BuiltInRegistries.FLUID.getValue(Identifier.parse("justdirethings:time_fluid_source"));
         energy.receiveEnergy(Integer.MAX_VALUE, false);
         tank.fill(new FluidStack(fluid, 64000), IFluidHandler.FluidAction.EXECUTE);
         int power = energy.getEnergyStored(), water = tank.getFluidInTank(0).getAmount();
@@ -161,7 +159,7 @@ public final class JdteBatchTests {
             "Real settlement exceeds a zero dynamic quota and pays native costs only for produced harvests");
         var entity = (net.minecraft.world.level.block.entity.BlockEntity) machine;
         var saved = entity.saveWithFullMetadata(h.getLevel().registryAccess());
-        entity.loadWithComponents(saved, h.getLevel().registryAccess());
+        entity.loadWithComponents(TestSupport.input(saved, h.getLevel().registryAccess()));
         h.assertTrue(inventory.getStackInSlot(0).getCount() == 64
             && BioData.identity(inventory.getStackInSlot(0)).equals(BioData.identity(seed))
             && energy.getEnergyStored() == power - 512 * powerCost,

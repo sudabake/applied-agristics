@@ -12,14 +12,12 @@ import java.nio.file.Path;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.*;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.*;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /** Real server ticks in a disposable world, using the same harness before and after optimization. */
-@PrefixGameTestTemplate(false)
 public final class PlanterPerformanceTest {
     private static final int MACHINES = 100;
     private static final int MEASURE_TICKS = 1200;
@@ -37,10 +35,10 @@ public final class PlanterPerformanceTest {
             DURATIONS.add(System.nanoTime() - tickStart);
     }
 
-    @GameTest(template="empty", templateNamespace=Agristics.ID, timeoutTicks=2200)
+    @AgristicsTest(2200)
     public static void hundredFullyUpgradedArrays(GameTestHelper helper) {
         var level = helper.getLevel();
-        level.random.setSeed(742019L);
+        level.getRandom().setSeed(742019L);
         DURATIONS.clear();
         startTick = Integer.MAX_VALUE;
         NeoForge.EVENT_BUS.addListener(PlanterPerformanceTest::beforeTick);
@@ -51,8 +49,8 @@ public final class PlanterPerformanceTest {
         for (int i = 0; i < MACHINES; i++) {
             var center = helper.absolutePos(new BlockPos(3 + i % 10 * 8, 2, 3 + i / 10 * 8));
             for (int x = -1; x <= 3; x++) {
-                var chunk = new net.minecraft.world.level.ChunkPos(center.offset(x, 0, 0));
-                level.setChunkForced(chunk.x, chunk.z, true);
+                var chunk = net.minecraft.world.level.ChunkPos.containing(center.offset(x, 0, 0));
+                level.setChunkForced(chunk.x(), chunk.z(), true);
             }
             var fixture = PlanterFixture.install(level, center, true);
             fixture.modules(4, 4, false);
@@ -158,11 +156,11 @@ public final class PlanterPerformanceTest {
                 var amounts = new KeyCounter();
                 storage.getAvailableStacks(amounts);
                 for (var entry : amounts)
-                    result.merge(((AEItemKey) entry.getKey()).toTag(fixture.controller().getLevel().registryAccess()).toString(),
+                    result.merge(io.github.sudabake.appliedagristics.registry.StackTags.key(((AEItemKey) entry.getKey()), fixture.controller().getLevel().registryAccess()).toString(),
                             entry.getLongValue(), Long::sum);
             });
             for (var seed : fixture.seeds().keys())
-                result.merge(seed.toTag(fixture.controller().getLevel().registryAccess()).toString(),
+                result.merge(io.github.sudabake.appliedagristics.registry.StackTags.key(seed, fixture.controller().getLevel().registryAccess()).toString(),
                         fixture.seeds().count(seed), Long::sum);
         }
         return result;
@@ -184,11 +182,11 @@ public final class PlanterPerformanceTest {
                 Items.PUMPKIN_SEEDS, Items.OAK_SAPLING, Items.SUGAR_CANE, Items.CACTUS,
                 Items.RED_MUSHROOM, Items.BROWN_MUSHROOM)) seeds.add(new ItemStack(item));
         for (var name : List.of("inferium", "water", "fire", "dirt"))
-            seeds.add(new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(
-                    ResourceLocation.parse("mysticalagriculture:" + name + "_seeds"))));
+            seeds.add(new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(
+                    Identifier.parse("mysticalagriculture:" + name + "_seeds"))));
         for (var name : List.of("cow", "pig", "chicken", "sheep", "zombie", "skeleton",
                 "spider", "witch", "enderman", "slime", "blaze", "ghast"))
-            seeds.add(BioData.withIdentity(Agristics.BIO_SEED.get(), ResourceLocation.parse("minecraft:" + name)));
+            seeds.add(BioData.withIdentity(Agristics.BIO_SEED.get(), Identifier.parse("minecraft:" + name)));
         return seeds;
     }
 }

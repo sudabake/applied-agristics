@@ -11,11 +11,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-@PrefixGameTestTemplate(false)
 public final class HarvestEstimateTests {
-    @GameTest(template="empty", templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void failedSamplingAndReloadDoNotReuseStaleYields(GameTestHelper helper) {
         var cache = new HarvestEstimateCache();
         var level = helper.getLevel();
@@ -25,7 +23,7 @@ public final class HarvestEstimateTests {
         var state = Blocks.WHEAT.defaultBlockState();
         var calls = new AtomicInteger();
         try {
-            cache.expected(level, pos, seed, soil, state, Blocks.WHEAT.getLootTable(), 64, () -> {
+            cache.expected(level, pos, seed, soil, state, Blocks.WHEAT.getLootTable().orElseThrow(), 64, () -> {
                 if (calls.incrementAndGet() == 2) throw new IllegalStateException("deliberate sampler failure");
                 return List.of(new ItemStack(Items.APPLE));
             });
@@ -33,25 +31,25 @@ public final class HarvestEstimateTests {
         } catch (IllegalStateException expected) {
             helper.assertTrue(expected.getMessage().equals("deliberate sampler failure"), "Only the intended failure is expected");
         }
-        var recovered = cache.expected(level, pos, seed, soil, state, Blocks.WHEAT.getLootTable(), 64,
+        var recovered = cache.expected(level, pos, seed, soil, state, Blocks.WHEAT.getLootTable().orElseThrow(), 64,
                 () -> List.of(new ItemStack(Items.WHEAT)));
         helper.assertTrue(recovered.size() == 1 && recovered.get(AEItemKey.of(new ItemStack(Items.WHEAT))) == 64,
                 "A failed sample group cannot contaminate the committed average");
         HarvestEstimateCache.invalidate();
-        var reloaded = cache.expected(level, pos, seed, soil, state, Blocks.WHEAT.getLootTable(), 64,
+        var reloaded = cache.expected(level, pos, seed, soil, state, Blocks.WHEAT.getLootTable().orElseThrow(), 64,
                 () -> List.of(new ItemStack(Items.CARROT)));
         helper.assertTrue(reloaded.size() == 1 && reloaded.get(AEItemKey.of(new ItemStack(Items.CARROT))) == 64,
                 "A data reload replaces the old learned yields");
         helper.succeed();
     }
-    @GameTest(template="empty", templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void learnedRareDropsPersistAndSharedReadsAvoidNewRolls(GameTestHelper helper) {
         var level = helper.getLevel();
         var cache = new HarvestEstimateCache();
         var seed = new ItemStack(Items.STICK);
         var soil = new ItemStack(Blocks.FARMLAND);
         var state = Blocks.WHEAT.defaultBlockState();
-        var table = Blocks.WHEAT.getLootTable();
+        var table = Blocks.WHEAT.getLootTable().orElseThrow();
         var calls = new AtomicInteger();
         Supplier<List<ItemStack>> sample = () -> calls.incrementAndGet() % 20 == 0
                 ? List.of(new ItemStack(Items.WHEAT), new ItemStack(Items.APPLE))
@@ -68,7 +66,7 @@ public final class HarvestEstimateTests {
                 "Rare drops missed by the initial sample are learned later");
         cache.expected(level, pos, seed.copyWithCount(30), soil, state, table, 100, sample);
         helper.assertTrue(calls.get() == learned, "Changing seed count reuses learned per-harvest yield");
-        var saved = cache.save(new net.minecraft.nbt.CompoundTag(), level.registryAccess());
+        var saved = TestSupport.encode(HarvestEstimateCache.class, level, cache);
         var restored = HarvestEstimateCache.load(saved, level.registryAccess());
         var reused = restored.expected(level, pos, seed, soil, state, table, 100, sample);
         helper.assertTrue(reused.equals(expected) && calls.get() == learned,
@@ -78,7 +76,7 @@ public final class HarvestEstimateTests {
         helper.succeed();
     }
 
-    @GameTest(template="empty", templateNamespace=Agristics.ID, timeoutTicks=400)
+    @AgristicsTest(400)
     public static void learnedYieldRefreshesAfterItsInterval(GameTestHelper helper) {
         var cache = new HarvestEstimateCache();
         var calls = new AtomicInteger();
@@ -91,11 +89,11 @@ public final class HarvestEstimateTests {
         };
         int updates = (int) Math.ceil((double) Balance.LOOT_LEARNING_SAMPLES.get() / Balance.NETWORK_LOOT_SAMPLES.get());
         for (int i = 0; i < updates; i++) cache.expected(level, pos, new ItemStack(Items.STICK),
-                new ItemStack(Blocks.FARMLAND), state, Blocks.WHEAT.getLootTable(), 64, sample);
+                new ItemStack(Blocks.FARMLAND), state, Blocks.WHEAT.getLootTable().orElseThrow(), 64, sample);
         int learned = calls.get();
         helper.runAfterDelay(Balance.LOOT_REFRESH_TICKS.get() + 1, () -> {
             cache.expected(level, pos, new ItemStack(Items.STICK), new ItemStack(Blocks.FARMLAND),
-                    state, Blocks.WHEAT.getLootTable(), 64, sample);
+                    state, Blocks.WHEAT.getLootTable().orElseThrow(), 64, sample);
             helper.assertTrue(calls.get() == learned + Balance.NETWORK_LOOT_SAMPLES.get(),
                     "A periodic refresh adds only the configured bounded sample count");
             helper.succeed();

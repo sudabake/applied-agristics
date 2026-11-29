@@ -58,7 +58,7 @@ public final class JdteBiologicalCrops {
         var id=BioData.identity(seed);
         if(id==null) return List.of();
         var result=new ArrayList<ItemStack>();result.add(BioData.withIdentity(Agristics.BIO_ESSENCE.get(),id));
-        if(level.random.nextDouble()<Balance.FALLBACK_SEED_CHANCE.get()) result.add(seed.copyWithCount(1));
+        if(level.getRandom().nextDouble()<Balance.FALLBACK_SEED_CHANCE.get()) result.add(seed.copyWithCount(1));
         return result;
     }
     public static Object adapt(ItemStack seed,Object definition) {

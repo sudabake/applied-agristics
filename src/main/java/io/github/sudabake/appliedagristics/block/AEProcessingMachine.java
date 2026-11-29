@@ -1,4 +1,8 @@
 package io.github.sudabake.appliedagristics.block;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.level.storage.ValueInput;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
 
 import appeng.api.config.Actionable;
 import appeng.api.networking.security.IActionSource;
@@ -100,47 +104,10 @@ public abstract class AEProcessingMachine extends GridMachine
         AEItemKey.of(new ItemStack(getBlockState().getBlock())), getDisplayName(), List.of());
   }
 
-  public IItemHandler automation(Direction side) {
-    return new IItemHandler() {
-      private int mode() {
-        return side == null ? 3 : sides[side.ordinal()];
-      }
-
-      @Override
-      public int getSlots() {
-        return outputSlot + 1;
-      }
-
-      @Override
-      public ItemStack getStackInSlot(int slot) {
-        return items.getStackInSlot(slot);
-      }
-
-      @Override
-      public int getSlotLimit(int slot) {
-        return items.getSlotLimit(slot);
-      }
-
-      @Override
-      public boolean isItemValid(int slot, ItemStack stack) {
-        return slot >= 0
-            && slot < outputSlot
-            && items.isItemValid(slot, stack)
-            && items.getStackInSlot(outputSlot).isEmpty();
-      }
-
-      @Override
-      public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-        return isItemValid(slot, stack) ? items.insertItem(slot, stack, simulate) : stack;
-      }
-
-      @Override
-      public ItemStack extractItem(int slot, int amount, boolean simulate) {
-        return slot == outputSlot && (mode() == 2 || mode() == 3)
-            ? items.extractItem(slot, amount, simulate)
-            : ItemStack.EMPTY;
-      }
-    };
+  public ResourceHandler<ItemResource> automation(Direction side) {
+    return automationSlots(0, outputSlot + 1,
+        (slot, stack) -> slot < outputSlot && items.isItemValid(slot, stack) && items.getStackInSlot(outputSlot).isEmpty(),
+        slot -> slot == outputSlot && (side == null || (sides[side.ordinal()] & 2) != 0));
   }
 
   protected final void exportOutput() {
@@ -166,32 +133,27 @@ public abstract class AEProcessingMachine extends GridMachine
       if (sides[side.ordinal()] != 2 && sides[side.ordinal()] != 3) continue;
       var pos = worldPosition.relative(side);
       if (!level.hasChunkAt(pos)) continue;
-      var target = level.getCapability(Capabilities.ItemHandler.BLOCK, pos, side.getOpposite());
+      var target = level.getCapability(Capabilities.Item.BLOCK, pos, side.getOpposite());
       if (target == null) continue;
-      for (int slot = 0; slot < target.getSlots(); slot++) {
-        var stack = items.getStackInSlot(outputSlot);
-        if (stack.isEmpty()) return;
-        var rest = target.insertItem(slot, stack.copy(), false);
-        int accepted = stack.getCount() - rest.getCount();
-        if (accepted > 0) items.extractItem(outputSlot, accepted, false);
-      }
+      transferTo(automation(side), outputSlot, target, false);
+      if (items.getStackInSlot(outputSlot).isEmpty()) return;
     }
   }
 
   @Override
-  protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-    super.saveAdditional(tag, registries);
-    tag.putBoolean("autoOutput", autoOutput);
-    tag.putBoolean("craftingDelivery", craftingDelivery);
-    tag.putIntArray("sides", sides);
+  protected void saveAdditional(ValueOutput output) {
+    super.saveAdditional(output);
+    output.putBoolean("autoOutput", autoOutput);
+    output.putBoolean("craftingDelivery", craftingDelivery);
+    output.putIntArray("sides", sides);
   }
 
   @Override
-  protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
-    super.loadAdditional(tag, registries);
-    autoOutput = tag.getBoolean("autoOutput");
-    craftingDelivery = tag.getBoolean("craftingDelivery");
-    var modes = tag.getIntArray("sides");
+  protected void loadAdditional(ValueInput input) {
+    super.loadAdditional(input);
+    autoOutput = input.getBooleanOr("autoOutput", false);
+    craftingDelivery = input.getBooleanOr("craftingDelivery", false);
+    var modes = input.getIntArray("sides").orElseGet(() -> new int[0]);
     if (modes.length == 6)
       for (int side = 0; side < 6; side++) sides[side] = (Math.clamp(modes[side], 0, 3) & 2) == 0 ? 1 : 3;
   }

@@ -10,7 +10,7 @@ import mezz.jei.api.helpers.IGuiHelper;
 import mezz.jei.api.recipe.*;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.*;
@@ -34,8 +34,8 @@ final class BioProcessCategory implements IRecipeCategory<AgristicsJei.Process> 
         var id = recipe.entity();
         if (type == AgristicsJei.SAMPLING) {
             builder.addSlot(RecipeIngredientRole.INPUT, 10, 25).setStandardSlotBackground().addItemStack(new ItemStack(Agristics.SAMPLER.get()));
-            var egg = SpawnEggItem.byId(BuiltInRegistries.ENTITY_TYPE.get(id));
-            if (egg != null) builder.addSlot(RecipeIngredientRole.CATALYST, 40, 25).setStandardSlotBackground().addItemStack(new ItemStack(egg))
+            var egg = SpawnEggItem.byId(BuiltInRegistries.ENTITY_TYPE.getValue(id));
+            if (egg.isPresent()) builder.addSlot(RecipeIngredientRole.INPUT, 40, 25).setStandardSlotBackground().addItemStack(new ItemStack(egg.orElseThrow()))
                 .addRichTooltipCallback((view, tooltip) -> tooltip.add(Component.translatable("jei.appliedagristics.mob_reference")));
             builder.addSlot(RecipeIngredientRole.OUTPUT, 128, 25).setStandardSlotBackground().addItemStack(BioData.withIdentity(Agristics.SAMPLER.get(), id));
         } else if (type == AgristicsJei.CULTURE) {
@@ -44,20 +44,20 @@ final class BioProcessCategory implements IRecipeCategory<AgristicsJei.Process> 
             builder.addSlot(RecipeIngredientRole.INPUT, 46, 25).setStandardSlotBackground().addItemStack(new ItemStack(Agristics.EMPTY_BIO_SEED.get()));
             builder.addSlot(RecipeIngredientRole.OUTPUT, 128, 25).setStandardSlotBackground().addItemStack(BioData.withIdentity(Agristics.BIO_SEED.get(), id));
         } else {
-            builder.addSlot(RecipeIngredientRole.CATALYST, 32, 25).setStandardSlotBackground().addItemStack(BioData.withIdentity(Agristics.BIO_SEED.get(), id));
+            builder.addSlot(RecipeIngredientRole.INPUT, 32, 25).setStandardSlotBackground().addItemStack(BioData.withIdentity(Agristics.BIO_SEED.get(), id));
             builder.addSlot(RecipeIngredientRole.OUTPUT, 128, 25).setStandardSlotBackground().addItemStack(BioData.withIdentity(Agristics.BIO_ESSENCE.get(), id));
         }
     }
-    @Override public void draw(AgristicsJei.Process recipe, IRecipeSlotsView slots, GuiGraphics graphics, double mouseX, double mouseY) {
+    @Override public void draw(AgristicsJei.Process recipe, IRecipeSlotsView slots, GuiGraphicsExtractor graphics, double mouseX, double mouseY) {
         var font = Minecraft.getInstance().font;
-        graphics.drawString(font, font.plainSubstrByWidth(BuiltInRegistries.ENTITY_TYPE.get(recipe.entity()).getDescription().getString(), 164), 1, 3, 0x404040, false);
+        graphics.text(font, font.plainSubstrByWidth(BuiltInRegistries.ENTITY_TYPE.getValue(recipe.entity()).getDescription().getString(), 164), 1, 3, 0xFF404040, false);
         arrow.draw(graphics,94,25);
         if (type == AgristicsJei.CULTURE) {
             int ticks = Balance.ME_BIO_TICKS.get();
-            graphics.drawString(font, Component.translatable("jei.appliedagristics.culture_duration", String.format(java.util.Locale.ROOT,"%.1f",ticks / 20.0)), 1, 52, 0x404040, false);
-            graphics.drawString(font, Component.translatable("jei.appliedagristics.single_use"), 1, 68, 0x404040, false);
+            graphics.text(font, Component.translatable("jei.appliedagristics.culture_duration", String.format(java.util.Locale.ROOT,"%.1f",ticks / 20.0)), 1, 52, 0xFF404040, false);
+            graphics.text(font, Component.translatable("jei.appliedagristics.single_use"), 1, 68, 0xFF404040, false);
         } else {
-            graphics.drawString(font, Component.translatable("jei.appliedagristics." + ("sampling_help")), 1, 52, 0x404040, false);
+            graphics.text(font, Component.translatable("jei.appliedagristics." + ("sampling_help")), 1, 52, 0xFF404040, false);
         }
     }
 }

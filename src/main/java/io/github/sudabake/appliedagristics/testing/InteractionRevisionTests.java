@@ -9,12 +9,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.util.List;
 
-@PrefixGameTestTemplate(false)
 public final class InteractionRevisionTests {
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void topLayerPortsAndModulesBindToRealArray(GameTestHelper h) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),false);
         var level=h.getLevel();var center=f.controller().getBlockPos();var origin=center.offset(-1,-1,0);
@@ -32,7 +30,7 @@ public final class InteractionRevisionTests {
         h.assertTrue(structure.ports().contains(level.getBlockEntity(input)) && structure.ports().contains(level.getBlockEntity(output)),"Roof input/output ports bind to controller");
         h.succeed();
     }
-    @GameTest(template="empty",templateNamespace=Agristics.ID)
+    @AgristicsTest
     public static void passivePartsPassInteractionBeforeAndAfterFormation(GameTestHelper h) {
         var player=h.makeMockPlayer(GameType.SURVIVAL);var menu=player.containerMenu;
         var relative=new BlockPos(2,1,2);var pos=h.absolutePos(relative);
@@ -41,7 +39,7 @@ public final class InteractionRevisionTests {
             for (boolean formed:new boolean[]{false,true}) {
                 var state=block.defaultBlockState().setValue(PlanterPartBlock.FORMED,formed);h.setBlock(relative,state);
                 h.assertTrue(state.useWithoutItem(h.getLevel(),player,hit)==InteractionResult.PASS,"Passive part passes empty-hand interaction: "+block+" formed="+formed);
-                h.assertTrue(state.useItemOn(new ItemStack(Blocks.DIRT),h.getLevel(),player,InteractionHand.MAIN_HAND,hit)==ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION,"Passive part does not consume the held block's placement action");
+                h.assertTrue(state.useItemOn(new ItemStack(Blocks.DIRT),h.getLevel(),player,InteractionHand.MAIN_HAND,hit)==InteractionResult.TRY_WITH_EMPTY_HAND,"Passive part does not consume the held block's placement action");
                 h.assertTrue(player.containerMenu==menu,"Passive part never opens a machine menu");
             }
         }
