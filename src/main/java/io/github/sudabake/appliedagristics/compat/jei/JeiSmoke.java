@@ -130,6 +130,9 @@ public final class JeiSmoke {
         require(manager.createRecipeLookup(AgristicsJei.STRUCTURE).get().count()==1,"Array structure recipe missing");
         var oakFocus=focus.createFocus(RecipeIngredientRole.INPUT,VanillaTypes.ITEM_STACK,new ItemStack(Items.OAK_SAPLING));
         var oakRecipes=manager.createRecipeLookup(AgristicsJei.PLANTING).limitFocus(List.of(oakFocus)).get().toList();
+        require(oakRecipes.size()==1 && oakRecipes.getFirst().ticks()==2400
+                && oakRecipes.getFirst().primary().is(Items.OAK_LOG) && oakRecipes.getFirst().hasRecipe()
+                && oakRecipes.getFirst().ruleId().contains("native/"), "Advanced planting information missing");
         require(oakRecipes.size()==1 && oakRecipes.getFirst().outputs().stream().anyMatch(stack->stack.is(Items.OAK_LOG))
                 && oakRecipes.getFirst().outputs().stream().anyMatch(stack->stack.is(Items.APPLE)),"Tree JEI page must include its complete possible harvest");
         require(manager.createRecipeLayoutDrawable(manager.getRecipeCategory(AgristicsJei.STRUCTURE),"agricultural_array",focus.getEmptyFocusGroup()).isPresent(),"Invalid array structure layout");

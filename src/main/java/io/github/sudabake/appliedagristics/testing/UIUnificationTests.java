@@ -70,12 +70,16 @@ public final class UIUnificationTests {
       var source = IActionSource.ofMachine(f.controller());
       h.assertTrue(network.insert(key, 8, Actionable.MODULATE, source) == 8 && bank.count(key) == 0,
           "Disabled collection sends network inserts to ordinary storage");
+      bank.step();
+
       bank.toggleAutoCollect();
+
       h.assertTrue(network.insert(key, 3, Actionable.MODULATE, source) == 3 && bank.count(key) == 3,
           "Enabled collection receives new network inserts preferentially");
       bank.toggleAutoCollect();
       h.assertTrue(network.insert(key, 4, Actionable.MODULATE, source) == 4 && bank.count(key) == 3,
           "Disabling again takes effect for subsequent inserts");
+
       bank.add(key, 2);
       bank.collect(h.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL));
       h.assertTrue(bank.count(key) == 17 && !bank.snapshot(0, "").getBoolean("autoCollect"),

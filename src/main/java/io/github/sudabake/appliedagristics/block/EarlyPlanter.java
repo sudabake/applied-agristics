@@ -22,9 +22,17 @@ public final class EarlyPlanter extends MachineEntity {
         return level!=null && lastHarvestTick!=Long.MIN_VALUE && level.getGameTime()-lastHarvestTick<6;
     }
     private java.util.List<ItemStack> pending;
+    // The water payment belongs to the rolled batch, not to the next seed or
+    // the next world's config. It stays in the tank until the output commits.
+    private int pendingWater;
     private final GrowthClock clock = new GrowthClock();
     public final FluidTank water = new FluidTank(16000, stack -> stack.getFluid() == Fluids.WATER) {
         @Override protected void onContentsChanged() { setChanged(); }
+        @Override public net.neoforged.neoforge.fluids.FluidStack drain(int amount, FluidAction action) {
+            int available = getFluidAmount() - Math.max(0, pendingWater);
+            return available <= 0 || amount <= 0 ? net.neoforged.neoforge.fluids.FluidStack.EMPTY
+                    : super.drain(Math.min(amount, available), action);
+        }
     };
     public EarlyPlanter(BlockPos pos, BlockState state) { super(Agristics.EARLY_BE.get(), pos, state, 11); }
     @Override protected boolean valid(int slot, ItemStack stack) {
@@ -53,6 +61,11 @@ public final class EarlyPlanter extends MachineEntity {
         return new RangedWrapper(items, side == Direction.DOWN ? 2 : 0, side == Direction.DOWN ? 11 : 2);
     }
     @Override public void step() {
+        if (pending != null) {
+            if (pendingWater < 0) restoreLegacyReservation();
+            flushPending();
+            return;
+        }
         var seed = items.getStackInSlot(0); var soil = items.getStackInSlot(1);
         if (!Harvests.seed(seed,level) || soil.isEmpty()) { status = "missing_inputs"; clock.reset(); return; }
         if (failedGeneration == CropSources.generation()) { status = "crop_error"; return; }
@@ -72,21 +85,46 @@ public final class EarlyPlanter extends MachineEntity {
         boolean boosted = clock.wetReady(wetTicks, wet) && !clock.dryReady(dryTicks);
         status = wet ? "watered" : "growing";
         if (boosted || clock.dryReady(dryTicks)) {
-            if (pending == null) {
-                pending = CropSources.probe("harvest", provider, seed, () -> Harvests.harvest(server, worldPosition, seed, soil));
-                if (pending == null) { pauseFailedCrop(); return; }
-            }
-            var trial = new net.neoforged.neoforge.items.ItemStackHandler(9);
-            for (int i = 0; i < 9; i++) trial.setStackInSlot(i, items.getStackInSlot(i + 2).copy());
-            for (var drop : pending) {
-                var rest = drop.copy();
-                for (int i = 0; i < 9 && !rest.isEmpty(); i++) rest = trial.insertItem(i, rest, false);
-                if (!rest.isEmpty()) { status = "output_full"; setChanged(); return; }
-            }
-            for (int i = 0; i < 9; i++) items.setStackInSlot(i + 2, trial.getStackInSlot(i));
-            if (boosted) water.drain(Balance.WATER_COST.get(), FluidAction.EXECUTE);
-            pending = null; clock.reset(); lastHarvestTick=level.getGameTime();
+            pending = CropSources.probe("harvest", provider, seed, () -> Harvests.harvest(server, worldPosition, seed, soil));
+            if (pending == null) { pauseFailedCrop(); return; }
+            pendingWater = boosted ? Balance.WATER_COST.get() : 0;
+            clock.reset();
+            flushPending();
         }
+        setChanged();
+    }
+
+    private void restoreLegacyReservation() {
+        // Older saves only persisted the clocks. Never block a completed
+        // harvest on an absent seed, missing provider or already drained tank.
+        pendingWater = 0;
+        var seed = items.getStackInSlot(0);
+        var soil = items.getStackInSlot(1);
+        int cost = Balance.WATER_COST.get();
+        if (!seed.isEmpty() && !soil.isEmpty() && water.getFluidAmount() >= cost) {
+            var cycle = cycle(seed, soil, "legacy batch");
+            if (cycle != null && clock.wetReady(cycle.wet(), true) && !clock.dryReady(cycle.dry()))
+                pendingWater = cost;
+        }
+        clock.reset();
+        setChanged();
+    }
+
+    private void flushPending() {
+        var trial = new ItemStackHandler(9);
+        for (int i = 0; i < 9; i++) trial.setStackInSlot(i, items.getStackInSlot(i + 2).copy());
+        for (var drop : pending) {
+            var rest = drop.copy();
+            for (int i = 0; i < 9 && !rest.isEmpty(); i++) rest = trial.insertItem(i, rest, false);
+            if (!rest.isEmpty()) { status = "output_full"; return; }
+        }
+        int cost = pendingWater;
+        pendingWater = 0;
+        if (cost > 0) water.drain(cost, FluidAction.EXECUTE);
+        for (int i = 0; i < 9; i++) items.setStackInSlot(i + 2, trial.getStackInSlot(i));
+        pending = null;
+        lastHarvestTick = level.getGameTime();
+        status = cost > 0 ? "watered" : "growing";
         setChanged();
     }
 
@@ -108,10 +146,12 @@ public final class EarlyPlanter extends MachineEntity {
     }
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
-        if (pending != null) { var list = new net.minecraft.nbt.ListTag(); for (var stack : pending) list.add(stack.save(registries)); tag.put("pending", list); } tag.put("water", water.writeToNBT(registries, new CompoundTag())); tag.putInt("dry", clock.dry()); tag.putInt("wet", clock.wet());
+        if (pending != null) { var list = new net.minecraft.nbt.ListTag(); for (var stack : pending) list.add(stack.save(registries)); tag.put("pending", list); tag.putInt("pendingWater", pendingWater); } tag.put("water", water.writeToNBT(registries, new CompoundTag())); tag.putInt("dry", clock.dry()); tag.putInt("wet", clock.wet());
     }
     @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries); water.readFromNBT(registries, tag.getCompound("water")); clock.restore(tag.getInt("dry"), tag.getInt("wet"));
+        pendingWater = !tag.contains("pending") ? 0 : !tag.contains("pendingWater") ? -1
+                : Math.clamp(tag.getInt("pendingWater"), -1, water.getFluidAmount());
         pending = tag.contains("pending") ? new java.util.ArrayList<>() : null; if (pending != null) for (var value : tag.getList("pending", 10)) pending.add(ItemStack.parseOptional(registries, (CompoundTag)value));
     }
     @Override public CompoundTag snapshot(int page, String search) {
@@ -124,13 +164,25 @@ public final class EarlyPlanter extends MachineEntity {
         long progress = (long) clock.dry() * 1000 / dryTicks;
         if (water.getFluidAmount() >= Balance.WATER_COST.get()) progress = Math.max(progress, (long) clock.wet() * 1000 / wetTicks);
         tag.putInt("baseTicks", dryTicks); tag.putInt("waterTicks", wetTicks);
-        var crop = Crops.seed(items.getStackInSlot(0));
-        if (crop != null && crop.getCruxBlock() != null) tag.putString("crux", crop.getCruxBlock().getName().getString());
-        if (crop != null && items.getStackInSlot(1).getItem() instanceof net.minecraft.world.item.BlockItem ground) {
-            tag.putBoolean("mystical", true); tag.putDouble("bonusChance", crop.getSecondaryChance(ground.getBlock()) * 100);
-            tag.putDouble("seedChance", io.github.sudabake.appliedagristics.logic.NativeSeedYield.reproduces((net.minecraft.server.level.ServerLevel)level,items.getStackInSlot(0),items.getStackInSlot(1)) ? crop.getSecondaryChance(ground.getBlock()) * 100 : 10);
-            tag.putDouble("fertilizerChance", crop == com.blakebr0.mysticalagriculture.lib.ModCrops.INFERIUM ? 0 : com.blakebr0.mysticalagriculture.config.ModConfigs.FERTILIZED_ESSENCE_DROP_CHANCE.get() * 100);
-        }
+        var crop = Crops.seed(seed);
+        if (crop != null) CropSources.probe("preview", "mysticalagriculture", seed, () -> {
+            var crux = crop.getCruxBlock();
+            if (crux != null) tag.putString("crux", crux.getName().getString());
+            var soil = items.getStackInSlot(1);
+            if (soil.getItem() instanceof net.minecraft.world.item.BlockItem ground
+                    && level instanceof net.minecraft.server.level.ServerLevel server) {
+                double bonus = crop.getSecondaryChance(ground.getBlock()) * 100;
+                double chance = io.github.sudabake.appliedagristics.logic.NativeSeedYield.reproduces(server, seed, soil)
+                        ? bonus : Balance.FALLBACK_SEED_CHANCE.get() * 100;
+                double fertilizer = crop == com.blakebr0.mysticalagriculture.lib.ModCrops.INFERIUM ? 0
+                        : com.blakebr0.mysticalagriculture.config.ModConfigs.FERTILIZED_ESSENCE_DROP_CHANCE.get() * 100;
+                tag.putBoolean("mystical", true);
+                tag.putDouble("bonusChance", bonus);
+                tag.putDouble("seedChance", chance);
+                tag.putDouble("fertilizerChance", fertilizer);
+            }
+            return true;
+        });
         boolean completed=harvestFlash();
         tag.putBoolean("harvestFlash",completed);
         tag.putInt("progress", completed || pending!=null ? 1000 : (int) Math.min(1000, progress));

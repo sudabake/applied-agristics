@@ -46,6 +46,8 @@ ME Seed Storage can replace Seed Storage. Crop Storage can replace the Output Po
 2. After the structure forms, connect the ME Network Access to a powered ME network. The array uses no channel.
 3. Add one seed and enable its crop in the controller. Check your [output block](crop-output.md) for the first harvest.
 
+Place storage blocks containing items or settings by hand first. Auto-build can then fill the remaining spaces.
+
 ## If the array will not start
 
 | What you see | What to check |

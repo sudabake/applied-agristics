@@ -129,11 +129,7 @@ public final class AgristicsJei implements IModPlugin {
         var level=net.minecraft.client.Minecraft.getInstance().level;
         if(level!=null) for(var entry:PlantingCatalog.clientEntries(level.registryAccess()))
             for(int start=0;start<entry.outputs().size();start+=12)
-                plantEntries.add(new PlantingCatalog.Entry(entry.seed(),entry.outputs().subList(start,Math.min(start+12,entry.outputs().size()))));
-        for(var entity:catalog.keySet()) {
-            var seed=BioData.withIdentity(Agristics.BIO_SEED.get(),entity);
-            plantEntries.add(new PlantingCatalog.Entry(seed,List.of(seed.copy(),BioData.withIdentity(Agristics.BIO_ESSENCE.get(),entity))));
-        }
+                plantEntries.add(entry.page(start));
         planting=List.copyOf(plantEntries);plantingVersion=PlantingCatalog.clientVersion();manager.addRecipes(PLANTING,planting);
         variants = List.copyOf(newVariants); crafting = List.copyOf(newCrafting); processes = List.copyOf(newProcesses); loaded = catalog;
         runtime.getIngredientManager().addIngredientsAtRuntime(VanillaTypes.ITEM_STACK, variants);

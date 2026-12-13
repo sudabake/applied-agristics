@@ -75,14 +75,24 @@ public class DeepReviewTests {
             var p=pattern(h,r.getResultItem(h.getLevel().registryAccess()),inputs);h.assertTrue(a.pushPattern(p,counters(p),Direction.NORTH),"AE push works");
             for(int i=0;i<7;i++)a.step();
             a.configureSide(Direction.DOWN.ordinal(),3);
-            var extracted=a.automation(Direction.DOWN).extractItem(1,64,false);h.assertTrue(!extracted.isEmpty(),"External hopper retrieves the AE order result before export tick");a.step();
+            var result=r.getResultItem(h.getLevel().registryAccess());
+            var storage=a.getMainNode().getGrid().getStorageService().getInventory();
+            h.assertTrue(a.items.getStackInSlot(1).isEmpty()
+                    && storage.getAvailableStacks().get(AEItemKey.of(result))==result.getCount(),
+                    "Completed orders are returned in the finishing step");
+            a.step();
             boolean sticky=a.saveWithFullMetadata(h.getLevel().registryAccess()).getBoolean("craftingDelivery");
             a.items.setStackInSlot(0,r.getAltarIngredient().getItems()[0].copyWithCount(1));
             for(int i=0;i<8;i++)((com.blakebr0.mysticalagriculture.tileentity.InfusionPedestalTileEntity)h.getLevel().getBlockEntity(a.pedestalPositions().get(i))).getInventory().setStackInSlot(0,r.getIngredients().get(i).getItems()[0].copyWithCount(1));
             for(int i=0;i<7;i++)a.step();h.assertTrue(!a.items.getStackInSlot(1).isEmpty(),"Manual craft produces result");a.step();
             boolean exported=a.items.getStackInSlot(1).isEmpty();
             LOG.info("STICKY_DELIVERY flagAfterExtraction={} manualResultAutoExported={} autoOutput={}",sticky,exported,a.snapshot(0,"").getBoolean("autoOutput"));
-            h.assertTrue(!sticky && !exported && !a.snapshot(0,"").getBoolean("autoOutput"),"External extraction clears delivery state; later manual results respect disabled auto-output");h.succeed();
+            h.assertTrue(!sticky && !exported && !a.snapshot(0,"").getBoolean("autoOutput"),
+                    "Successful delivery does not claim later manual results");
+            var pipe=a.automation(Direction.DOWN);
+            h.assertTrue(!pipe.extractItem(1,64,true).isEmpty() && !pipe.extractItem(1,64,false).isEmpty()
+                    && a.items.getStackInSlot(1).isEmpty(),"Manual results remain extractable");
+            h.succeed();
         });
     }
     @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)

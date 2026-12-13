@@ -154,13 +154,21 @@ public final class MEBiologyTests {
           machine.configureSide(Direction.NORTH.ordinal(), 0);
           h.assertTrue(machine.sideMode(Direction.NORTH.ordinal()) == 1,
               "Disabling face output retains its input capability");
-          f.seeds().toggleAutoCollect();
           f.controller().toggleAutoEnableNewSeeds();
           h.assertTrue(
               machine.pushPattern(pattern, counters, Direction.NORTH),
               "Standard AE processing pattern accepts component-bearing samples");
           for (int tick = 0; tick < Balance.ME_BIO_TICKS.get(); tick++) machine.step();
           var key = AEItemKey.of(output);
+          machine.configureSide(Direction.NORTH.ordinal(), 3);
+          var pipe = machine.automation(Direction.NORTH);
+          h.assertTrue(machine.items.getStackInSlot(3).getCount() == 1
+                  && pipe.extractItem(3, 1, true).isEmpty()
+                  && pipe.extractItem(3, 1, false).isEmpty(),
+              "An order waits for network capacity even on an enabled output side");
+          f.seeds().toggleAutoCollect();
+          machine.step();
+          machine.step();
           h.assertTrue(
               f.seeds().count(key) == 1 && machine.items.getStackInSlot(3).isEmpty(),
               "Pattern result enters the network and the preferred ME seed bank exactly once");

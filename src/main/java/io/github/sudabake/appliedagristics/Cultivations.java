@@ -23,6 +23,9 @@ public final class Cultivations {
     private static final LinkedHashMap<appeng.api.stacks.AEItemKey,ResourceLocation> VARIANTS = new LinkedHashMap<>(16, .75f, true);
     public static void invalidate() { synchronized(ORDINARY) { ORDINARY.clear(); } synchronized(VARIANTS) { VARIANTS.clear(); } }
     public static Entry seed(ItemStack stack, ServerLevel level, BlockPos pos) {
+        return CropSources.probe("resolve product", "cultivation", stack, () -> resolve(stack, level));
+    }
+    private static Entry resolve(ItemStack stack, ServerLevel level) {
         var source=io.github.sudabake.appliedagristics.logic.CropSources.find(level,stack);
         if (source!=null) { var product=source.product(); return new Entry(id(stack,level),stack.getItem(),product.getItem(),stack.getHoverName(),null,stack.copyWithCount(1),product.copyWithCount(1)); }
         if (io.github.sudabake.appliedagristics.biology.BioData.seed(stack)) {
@@ -48,6 +51,19 @@ public final class Cultivations {
                             return Items.MELON_SLICE;
                         if (outputs.contains(item) && new ItemStack(item).has(net.minecraft.core.component.DataComponents.FOOD))
                             return item;
+                        // The preview is sorted by registry ID, not by drop probability. Prefer the
+                        // matching crop if the loaded loot actually contains it (e.g. tomato, not rotten_tomato).
+                        var seedId = BuiltInRegistries.ITEM.getKey(item);
+                        String path = seedId.getPath();
+                        int suffix = path.endsWith("_seeds") ? 6 : path.endsWith("_seed") ? 5 : 0;
+                        if (suffix != 0 && path.length() > suffix) {
+                            String cropPath = path.substring(0, path.length() - suffix);
+                            for (var output : outputs) {
+                                var id = BuiltInRegistries.ITEM.getKey(output);
+                                if (seedId.getNamespace().equals(id.getNamespace()) && cropPath.equals(id.getPath()))
+                                    return output;
+                            }
+                        }
                         return outputs.stream().filter(output -> output != item).findFirst()
                                 .orElse(outputs.isEmpty() ? null : outputs.getFirst());
                     })));
@@ -62,7 +78,9 @@ public final class Cultivations {
     }
     public static ResourceLocation id(ItemStack stack) {
         if (io.github.sudabake.appliedagristics.biology.BioData.seed(stack)) return io.github.sudabake.appliedagristics.biology.BioData.cropId(io.github.sudabake.appliedagristics.biology.BioData.identity(stack));
-        var mystical = Crops.seed(stack); return mystical != null ? mystical.getId() : BuiltInRegistries.ITEM.getKey(stack.getItem());
+        var mystical = Crops.seed(stack);
+        var cropId = mystical == null ? null : CropSources.probe("identify", "mysticalagriculture", stack, mystical::getId);
+        return cropId != null ? cropId : BuiltInRegistries.ITEM.getKey(stack.getItem());
     }
     public static ResourceLocation id(ItemStack stack,net.minecraft.world.level.Level level) {
         var base=id(stack);

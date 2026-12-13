@@ -58,16 +58,28 @@ final class PlantingProductsCategory implements IRecipeCategory<PlantingCatalog.
     builder
         .addSlot(RecipeIngredientRole.INPUT, 12, 27)
         .setStandardSlotBackground()
-        .addItemStack(recipe.seed().copyWithCount(1));
+        .addItemStack(recipe.seed().copyWithCount(1))
+        .addRichTooltipCallback((view, tooltip) -> details(recipe, line -> tooltip.add(line)));
     for (int i = 0; i < Math.min(12,recipe.outputs().size()); i++) {
       int end=i==11?recipe.outputs().size():i+1;
       builder
           .addSlot(RecipeIngredientRole.OUTPUT, 88 + i % 4 * 20, 7 + i / 4 * 20)
           .setStandardSlotBackground()
           .addItemStacks(recipe.outputs().subList(i,end))
-          .addRichTooltipCallback((view,tooltip)->tooltip.add(
-              Component.translatable("jei.appliedagristics.possible_product")));
+          .addRichTooltipCallback((view,tooltip) -> {
+            tooltip.add(Component.translatable("jei.appliedagristics.possible_product"));
+            details(recipe, line -> tooltip.add(line));
+          });
     }
+  }
+
+  private static void details(PlantingCatalog.Entry recipe, java.util.function.Consumer<Component> out) {
+    if (!Minecraft.getInstance().options.advancedItemTooltips || recipe.source().isEmpty()) return;
+    String key = "jei.appliedagristics.";
+    out.accept(Component.translatable(key + "source", Component.translatable(key + "source." + recipe.source())));
+    out.accept(Component.translatable(key + (recipe.hasRecipe() ? "recipe_id" : "rule_id"), recipe.ruleId()));
+    out.accept(Component.translatable(key + "primary_output", recipe.primary().getHoverName()));
+    out.accept(Component.translatable(key + "base_cycle", recipe.ticks()));
   }
 
   @Override

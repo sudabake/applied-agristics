@@ -47,6 +47,31 @@ public final class AgristicsGameTests {
             "Bottom automation exposes all nine output slots after reload");
         h.assertTrue(restored.automation(Direction.UP).getSlots() == 2,
             "Other sides expose only the seed and soil inputs");
+        h.assertTrue(saved.getInt("pendingWater")==100
+                && restored.water.drain(100,FluidAction.SIMULATE).isEmpty()
+                && restored.water.drain(100,FluidAction.EXECUTE).isEmpty(),
+                "The blocked watered harvest keeps its reservation through reload");
+        restored.water.fill(new FluidStack(Fluids.WATER, 250),FluidAction.EXECUTE);
+        h.assertTrue(restored.water.drain(new FluidStack(Fluids.WATER,500),FluidAction.EXECUTE).getAmount()==250,
+                "Pipes can still drain the unreserved water");
+        restored.items.setStackInSlot(0,new ItemStack(Items.OAK_SAPLING));
+        for (int i=2;i<11;i++) restored.items.setStackInSlot(i,ItemStack.EMPTY);
+        restored.step();
+        h.assertTrue(restored.water.getFluidAmount()==0 && restored.items.getStackInSlot(2).is(crop.getEssenceItem())
+                && restored.items.getStackInSlot(0).is(Items.OAK_SAPLING),
+                "Changing seeds never changes the pending harvest or skips its one-time water charge");
+        restored.water.fill(new FluidStack(Fluids.WATER,100),FluidAction.EXECUTE);
+        restored.step();
+        h.assertTrue(restored.water.getFluidAmount()==100,"The next seed does not repay the old water charge");
+        var previous=Balance.FALLBACK_SEED_CHANCE.get();
+        try {
+            Balance.FALLBACK_SEED_CHANCE.set(0.25);
+            var display=be.snapshot(0,"");
+            boolean nativeDrops=io.github.sudabake.appliedagristics.logic.NativeSeedYield.reproduces(
+                    h.getLevel(),be.items.getStackInSlot(0),be.items.getStackInSlot(1));
+            h.assertTrue(display.getDouble("seedChance")== (nativeDrops ? display.getDouble("bonusChance") : 25.0),
+                    "The displayed fallback chance follows the loaded configuration");
+        } finally { Balance.FALLBACK_SEED_CHANCE.set(previous); }
         h.succeed();
     }
     @GameTest(template = "empty", templateNamespace = Agristics.ID)

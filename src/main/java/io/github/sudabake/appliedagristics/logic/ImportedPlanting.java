@@ -23,6 +23,7 @@ public final class ImportedPlanting {
 
     private ImportedPlanting() {}
     public static synchronized void invalidate() { CACHE.clear(); }
+    static synchronized void invalidateClient(RecipeManager manager) { CACHE.remove(manager); }
     public static List<ItemStack> seeds(Level level) {
         var seeds = new ArrayList<ItemStack>();
         for (var recipe : definitions(level)) {
@@ -86,6 +87,7 @@ public final class ImportedPlanting {
         });
     }
     private record Source(Definition recipe,ItemStack seed) implements CropSource {
+        @Override public String kind() { return recipe.debitSeed ? "mekmm" : "cloche"; }
         @Override public String provider() { return recipe.id.toString(); }
         @Override public ItemStack product() { return recipe.drops.getFirst().stack.copy(); }
         @Override public List<ItemStack> previewOutputs(ServerLevel level) { return recipe.drops.stream().filter(drop->drop.chance>0).map(drop->drop.stack.copyWithCount(1)).toList(); }

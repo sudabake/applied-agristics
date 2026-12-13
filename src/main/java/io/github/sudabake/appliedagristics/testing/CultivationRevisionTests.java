@@ -157,10 +157,19 @@ public final class CultivationRevisionTests {
         var saved=machine.saveWithFullMetadata(h.getLevel().registryAccess());
         var pending=saved.getList("pending",10).copy();machine.step();
         h.assertTrue(machine.saveWithFullMetadata(h.getLevel().registryAccess()).getList("pending",10).equals(pending),"Blocked output does not reroll or mutate the paid harvest");
+        machine.items.setStackInSlot(0,ItemStack.EMPTY);
+        machine.items.setStackInSlot(1,ItemStack.EMPTY);
+        machine.step();
+        int breakLogs=machine.breakContents().stream().filter(s->s.is(Items.OAK_LOG)).mapToInt(ItemStack::getCount).sum();
+        h.assertTrue(breakLogs>=1 && breakLogs<=4,"Dismantling a blocked machine includes the rolled harvest");
         for(int slot=2;slot<11;slot++) machine.items.setStackInSlot(slot,ItemStack.EMPTY);
         machine.step();int logs=0;
         for(int slot=2;slot<11;slot++) if(machine.items.getStackInSlot(slot).is(Items.OAK_LOG)) logs+=machine.items.getStackInSlot(slot).getCount();
-        h.assertTrue(logs>=1 && logs<=4 && machine.items.getStackInSlot(0).getCount()==1,"Unblocking delivers one net tree harvest and keeps the planted material");
+        h.assertTrue(logs==breakLogs && machine.items.getStackInSlot(0).isEmpty(),
+                "The original tree harvest drains without a seed, soil or another production cycle");
+        machine.step();
+        h.assertTrue(machine.breakContents().stream().filter(s->s.is(Items.OAK_LOG)).mapToInt(ItemStack::getCount).sum()==logs,
+                "The paid harvest is present once after delivery and break");
         h.succeed();
     }
 }

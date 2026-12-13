@@ -91,6 +91,7 @@ public final class MEInfusionAltar extends AEProcessingMachine {
             InfusionEffects.finishPedestal((net.minecraft.server.level.ServerLevel)level,pedestals.get(i).getBlockPos());
         }
         items.setStackInSlot(0,remaining.getFirst().copy()); items.setStackInSlot(1,output.copy()); reset(); setChanged();
+        if (craftingDelivery) deliverOutput();
         InfusionEffects.finishCenter((net.minecraft.server.level.ServerLevel)level,worldPosition);
     }
     @Override public boolean acceptsPlans() {

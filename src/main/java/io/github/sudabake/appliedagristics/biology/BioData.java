@@ -45,7 +45,7 @@ public final class BioData {
             // Even in creative, split off exactly one blank swab; never label the whole stack.
             held.shrink(1);
             if (held.isEmpty()) player.setItemInHand(hand, sample);
-            else if (!player.getInventory().add(sample)) player.drop(sample, false);
+            else if (io.github.sudabake.appliedagristics.block.PlayerTransfers.insert(player, sample, false) == 0) player.drop(sample, false);
         }
         return InteractionResult.sidedSuccess(player.level().isClientSide);
     }

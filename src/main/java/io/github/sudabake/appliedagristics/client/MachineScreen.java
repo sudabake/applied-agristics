@@ -278,6 +278,32 @@ public final class MachineScreen extends appeng.client.gui.AEBaseScreen<MachineM
     }
   }
 
+  private List<Component> routeTooltip(net.minecraft.nbt.CompoundTag row) {
+    var lines = new ArrayList<Component>();
+    lines.add(Component.translatable("status.appliedagristics." + row.getString("status")));
+    if (row.contains("routeSeeds")) {
+      lines.add(Component.translatable("gui.appliedagristics.harvest_route")
+          .withStyle(net.minecraft.ChatFormatting.AQUA));
+      lines.add(Component.translatable("gui.appliedagristics.route_storage",
+          row.getLong("routeSeeds"), row.getLong("routeVault")));
+      lines.add(Component.translatable("gui.appliedagristics.route_output",
+          row.getLong("routeNetwork"), row.getLong("routePort")));
+    }
+    if (row.contains("blockedItem")) {
+      var item = ItemStack.parseOptional(minecraft.level.registryAccess(), row.getCompound("blockedItem"));
+      if (row.contains("pendingCount")) {
+        var pending = Component.translatable("gui.appliedagristics.route_pending",
+            row.getLong("pendingCount"), item.getHoverName());
+        if (row.getInt("pendingTypes") > 1) pending.append(" …");
+        lines.add(pending.withStyle(net.minecraft.ChatFormatting.GOLD));
+      } else {
+        lines.add(Component.translatable("gui.appliedagristics.route_blocked", item.getHoverName())
+            .withStyle(net.minecraft.ChatFormatting.GOLD));
+      }
+    }
+    return lines;
+  }
+
   private void rowText(
       GuiGraphics g, String value, int x, int y, int width, int color, boolean scroll) {
     if (scroll && font.width(value) > width)
@@ -449,11 +475,7 @@ public final class MachineScreen extends appeng.client.gui.AEBaseScreen<MachineM
         else if (menu.machine instanceof NetworkPlanter
             && mouseX >= leftPos + 288
             && mouseX < leftPos + 318)
-          g.renderTooltip(
-              font,
-              Component.translatable("status.appliedagristics." + row.getString("status")),
-              mouseX,
-              mouseY);
+          g.renderComponentTooltip(font, routeTooltip(row), mouseX, mouseY);
         else if (menu.machine instanceof NetworkPlanter
             && mouseX >= leftPos + 54
             && mouseX < leftPos + 124)

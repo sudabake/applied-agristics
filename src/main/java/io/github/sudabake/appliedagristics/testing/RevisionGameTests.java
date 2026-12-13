@@ -57,7 +57,7 @@ public final class RevisionGameTests {
         h.runAtTickTime(100,()->{
             var controller=f.controller(); var crop=Cultivations.seed(seed.toStack(1),h.getLevel(),controller.getBlockPos());
             controller.configure(crop.getId(),true,-1); controller.step();
-            controller.updateWorkVisual(); h.assertTrue(controller.workingVisual() && controller.getUpdateTag(h.getLevel().registryAccess()).getBoolean("working"),"Production synchronizes a working visual");
+            controller.updateWorkVisual(); h.assertTrue(controller.poweredVisual() && controller.getUpdateTag(h.getLevel().registryAccess()).getBoolean("poweredVisual"),"Online controller synchronizes its flower");
             var node=f.access().getMainNode().getNode(); var task=controller.tasks.get(crop.getId()); double progress=task.progress;
             h.assertTrue(node!=null && node.isActive() && task.occupied==1,"Fixture has an active network and working seed");
             var outside=controller.getBlockPos().north();
@@ -75,7 +75,7 @@ public final class RevisionGameTests {
             h.assertTrue(controller.structure.speedModules()==1 && f.access().getMainNode().getNode()==node && task.occupied==1 && task.progress==progress,"Valid module replacement updates its effect without disconnecting");
             h.getLevel().removeBlock(module,false);
             h.assertTrue(!controller.structure.formed() && !f.access().connectedStructure() && task.occupied==0 && f.seeds().used(seed)==0,"A genuinely missing shell stops service and releases seeds");
-            h.assertTrue(!controller.workingVisual(),"Breaking the structure immediately stops the controller animation");
+            h.assertTrue(!controller.poweredVisual(),"Breaking the structure immediately stops the controller animation");
             h.assertTrue(!h.getLevel().getBlockState(controller.getBlockPos()).getValue(PlanterPartBlock.FORMED),"A broken structure clears its formed skin");
             h.getLevel().setBlockAndUpdate(module,Agristics.PLANTER_FRAME.get().defaultBlockState()); controller.structure.refresh(); f.access().ensureNode();
             h.assertTrue(controller.structure.formed() && f.access().connectedStructure(),"Repair restores the formed structure and access binding");
@@ -166,6 +166,16 @@ public final class RevisionGameTests {
             var chest=(net.minecraft.world.level.block.entity.ChestBlockEntity)h.getLevel().getBlockEntity(h.absolutePos(pos.north()));
             h.assertTrue(!altar.items.getStackInSlot(1).isEmpty() && chest.isEmpty(),
                     "A network-full order stays in its output slot even when adjacent automatic output is enabled");
+            var pipe=altar.automation(Direction.NORTH);
+            h.assertTrue(pipe.extractItem(1,64,true).isEmpty() && pipe.extractItem(1,64,false).isEmpty()
+                    && altar.items.getStackInSlot(1).getCount()==output.getCount(),
+                    "Enabled external output cannot intercept a buffered order");
+            var restored=new MEInfusionAltar(altar.getBlockPos(),altar.getBlockState());
+            restored.setLevel(h.getLevel());
+            restored.loadWithComponents(altar.saveWithFullMetadata(h.getLevel().registryAccess()),h.getLevel().registryAccess());
+            h.assertTrue(!restored.items.getStackInSlot(1).isEmpty()
+                    && restored.automation(null).extractItem(1,64,false).isEmpty(),
+                    "Restoring an order keeps unsided extraction locked");
             drive.getInternalInventory().setItemDirect(0,AEItems.ITEM_CELL_1K.stack());
             h.runAfterDelay(1,()->{
                 altar.step();

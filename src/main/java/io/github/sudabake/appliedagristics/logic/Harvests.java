@@ -35,15 +35,20 @@ public final class Harvests {
             return state.setValue(age, Collections.max(age.getPossibleValues()));
         return null;
     }
-    public static boolean seed(ItemStack seed) { return io.github.sudabake.appliedagristics.biology.BioData.seed(seed)
-            || seed.getItem() instanceof BlockItem item && item.getBlock() instanceof SaplingBlock || mature(seed) != null; }
+    public static boolean seed(ItemStack seed) {
+        return Boolean.TRUE.equals(CropSources.probe("identify", "native crop", seed,
+                () -> io.github.sudabake.appliedagristics.biology.BioData.seed(seed)
+                        || seed.getItem() instanceof BlockItem item && item.getBlock() instanceof SaplingBlock
+                        || mature(seed) != null));
+    }
     public static boolean seed(ItemStack seed, Level level) {
         if (seed.isEmpty()) return false;
         if (io.github.sudabake.appliedagristics.biology.BioData.seed(seed) || Crops.seed(seed) != null) return true;
         if (level instanceof ServerLevel server)
             return CropSources.find(server, seed) != null
                     || !io.github.sudabake.appliedagristics.Cultivations.nativeProduct(seed, server).isEmpty();
-        return seed(seed) || CropSources.find(level, seed) != null || PlantingCatalog.isListed(seed);
+        if (level != null && PlantingCatalog.hasIndex()) return PlantingCatalog.isListed(seed);
+        return seed(seed) || CropSources.find(level, seed) != null;
     }
 
     public static List<Item> nativeProducts(ServerLevel level, ItemStack seed) {
@@ -85,7 +90,7 @@ public final class Harvests {
         return inField(level, machine, mature, soil, () -> mature.canSurvive(level, machine.above()));
     }
     public static boolean crux(ItemStack stack) {
-        return stack.getItem() instanceof BlockItem item && io.github.sudabake.appliedagristics.Crops.all().stream().anyMatch(c -> c.getCruxBlock() == item.getBlock());
+        return stack.getItem() instanceof BlockItem item && io.github.sudabake.appliedagristics.Crops.all().stream().anyMatch(c -> CropSources.probe("check crux", "mysticalagriculture", stack, c::getCruxBlock) == item.getBlock());
     }
     public static ItemStack networkSoil() {
         return new ItemStack(com.blakebr0.mysticalagriculture.block.InfusedFarmlandBlock.FARMLANDS.stream()
@@ -123,7 +128,7 @@ public final class Harvests {
             addFallback(level,seed,networkSoil(),cycles,result); return result;
         }
         var expected = new LinkedHashMap<appeng.api.stacks.AEItemKey, Double>(); var crop = Crops.seed(seed); var soil = networkSoil(); var plant = mature(seed);
-        if (crop != null && (plant.getBlock().getClass() == com.blakebr0.mysticalagriculture.block.MysticalCropBlock.class
+        if (crop != null && plant != null && (plant.getBlock().getClass() == com.blakebr0.mysticalagriculture.block.MysticalCropBlock.class
                 || plant.getBlock().getClass() == com.blakebr0.mysticalagriculture.block.InferiumCropBlock.class)) {
             var ground = ((BlockItem)soil.getItem()).getBlock();
             double chance = Math.clamp(crop.getSecondaryChance(ground), 0, 1);

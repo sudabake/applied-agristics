@@ -33,3 +33,5 @@ Right-click a mob with the Biological Swab to take the sample. The Nutrient Reag
 From JEI, transfer the chosen species' recipe into an AE processing pattern. Use a Pattern Provider to submit the order. Results from ME crafting orders return to the network.
 
 With manual inputs, enable automatic output from the side settings to send seeds to adjacent inventories. The base cycle is 10 seconds and the machine accepts four <ItemLink id="ae2:speed_card" /> upgrades.
+
+If the network is full, ordered seeds stay in the output slot until they can return to the network. Pipes cannot extract them while delivery is pending.

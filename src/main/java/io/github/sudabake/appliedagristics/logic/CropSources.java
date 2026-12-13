@@ -39,7 +39,14 @@ public final class CropSources {
 
     public static long generation() { return generation; }
 
+    /** Client recipe reception can run in the same process as a server. Never touch the server generation. */
+    public static void invalidateClient(RecipeManager manager) {
+        synchronized (CACHE) { CACHE.remove(manager); }
+        ImportedPlanting.invalidateClient(manager);
+    }
+
     public static void invalidate() {
+        Crops.invalidate();
         PlantingCatalog.invalidate();
         ImportedPlanting.invalidate();
         synchronized (CACHE) { CACHE.clear(); }
@@ -57,6 +64,14 @@ public final class CropSources {
     @SubscribeEvent public static void stop(net.neoforged.neoforge.event.server.ServerStoppedEvent event) { invalidate(); }
     public static CropSource find(Level level,ItemStack seed) {
         if (level==null || seed.isEmpty()) return null;
+        try {
+            return lookup(level, seed);
+        } catch (RuntimeException | LinkageError ex) {
+            reportFailure("lookup", "planting", seed, ex);
+            return null;
+        }
+    }
+    private static CropSource lookup(Level level, ItemStack seed) {
         synchronized (CACHE) {
             var lookup = CACHE.computeIfAbsent(level.getRecipeManager(), Lookup::new);
             var resolved = lookup.resolved.computeIfAbsent(AEItemKey.of(seed), key ->
@@ -76,7 +91,7 @@ public final class CropSources {
     }
 
     public static void reportFailure(String stage, String provider, ItemStack seed, Throwable error) {
-        var item = seed.isEmpty() ? "-" : BuiltInRegistries.ITEM.getKey(seed.getItem()).toString();
+        var item = seed == null || seed.isEmpty() ? "-" : String.valueOf(BuiltInRegistries.ITEM.getKey(seed.getItem()));
         synchronized (WARNED) {
             if (WARNED.size() >= 128 || !WARNED.add(stage + "/" + provider + "/" + item)) return;
         }
@@ -115,19 +130,18 @@ public final class CropSources {
                 ? probe("resolve", "botanypots", seed, () -> io.github.sudabake.appliedagristics.compat.botany.BotanyCrops.find(level,seed)) : null;
         if(provided!=null) return provided;
         if(nativeDefault!=null) return nativeDefault;
-        // Standard native crops keep their real block loot. Other machine recipes fill missing plants.
-        if (BuiltInRegistries.ITEM.getKey(seed.getItem()).getNamespace().equals("minecraft")) {
-            if (level instanceof ServerLevel server) {
-                if (!Cultivations.nativeProduct(seed, server).isEmpty()) return null;
-            } else if (probe("resolve", "native crop", seed, () -> Harvests.mature(seed)) != null) {
-                return null;
-            }
+        // Imported machine recipes fill gaps only. A mature modded crop can have real loot and
+        // farmland rules even if a cloche or planting station also advertises its seeds.
+        if (level instanceof ServerLevel server) {
+            if (!Cultivations.nativeProduct(seed, server).isEmpty()) return null;
+        } else if (probe("resolve", "native crop", seed, () -> Harvests.mature(seed)) != null) {
+            return null;
         }
         return probe("resolve", "imported planting", seed, () -> ImportedPlanting.find(level,seed));
     }
     public static BlockState display(Level level,ItemStack seed) {
         var source=find(level,seed);
-        if(source!=null) return source.display();
+        if(source!=null) return probe("display",source.provider(),seed,source::display);
         if(seed.getItem() instanceof BlockItem item && item.getBlock() instanceof SaplingBlock) return item.getBlock().defaultBlockState();
         return probe("display", "native crop", seed, () -> Harvests.mature(seed));
     }

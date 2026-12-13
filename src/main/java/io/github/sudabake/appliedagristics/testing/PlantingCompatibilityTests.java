@@ -29,6 +29,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class PlantingCompatibilityTests {
     static final ResourceLocation SAPLING_WITHOUT_GROWER=ResourceLocation.fromNamespaceAndPath(Agristics.ID,"test_sapling_without_grower");
+    static final ResourceLocation BAD_AGE=ResourceLocation.fromNamespaceAndPath(Agristics.ID,"test_bad_age");
     static final ResourceLocation FAILING_CROP=ResourceLocation.fromNamespaceAndPath(Agristics.ID,"test_failing_harvest");
 
     @GameTest(template="empty", templateNamespace=Agristics.ID)
@@ -38,6 +39,9 @@ public final class PlantingCompatibilityTests {
         h.assertTrue(NativeTrees.find(h.getLevel(),seed)==null,
                 "A sapling with custom growth can fall back to another planting provider");
         h.assertTrue(!Harvests.seed(seed, h.getLevel()), "An unsupported sapling cannot be collected as a seed");
+        var broken = new ItemStack(BuiltInRegistries.ITEM.get(BAD_AGE));
+        h.assertTrue(!broken.isEmpty() && !Harvests.seed(broken) && !Harvests.seed(broken, h.getLevel()),
+                "Broken maturity callback does not abort menu recognition or catalog construction");
         var catalog = PlantingCatalog.serialize(h.getLevel());
         h.assertTrue(!catalog.isEmpty() && catalog.stream().map(CompoundTag.class::cast).noneMatch(tag ->
                         ItemStack.parseOptional(h.getLevel().registryAccess(), tag.getCompound("seed")).is(seed.getItem())),
@@ -61,7 +65,7 @@ public final class PlantingCompatibilityTests {
                 new PlantingRecipe(Ingredient.of(Items.COOKIE), Ingredient.EMPTY, output, wheat, false, 20, false,
                         Optional.of(ResourceLocation.parse("appliedagristics:test/nonexistent_loot_table")))));
         recipes.add(new RecipeHolder<>(ResourceLocation.parse("appliedagristics:test/c_valid_soil"),
-                new PlantingRecipe(Ingredient.of(Items.COOKIE), Ingredient.of(Items.STICK, Blocks.FARMLAND.asItem()),
+                new PlantingRecipe(Ingredient.of(Items.COOKIE, Items.WHEAT_SEEDS), Ingredient.of(Items.STICK, Blocks.FARMLAND.asItem()),
                         output, wheat, true, 20, false)));
         try {
             manager.replaceRecipes(recipes);
@@ -69,9 +73,23 @@ public final class PlantingCompatibilityTests {
             var source = CropSources.find(level, seed);
             h.assertTrue(source != null && source.provider().endsWith("/c_valid_soil")
                     && source.networkSoil().is(Blocks.FARMLAND.asItem()), "Invalid rules must not shadow valid soil");
+            var override = CropSources.find(level, new ItemStack(Items.WHEAT_SEEDS));
+            h.assertTrue(override != null && override.provider().equals(source.provider()),
+                    "An explicit planting recipe still overrides a working native crop");
             h.assertTrue(source.harvestNetwork(level, h.absolutePos(BlockPos.ZERO)).stream().anyMatch(drop -> drop.is(Items.WHEAT)),
                     "The selected rule can run real drops in the ME array");
-            h.assertTrue(!PlantingCatalog.serialize(level).isEmpty(), "Other entries still reach the login catalog");
+            var cow = ResourceLocation.parse("minecraft:cow");
+            var catalog = PlantingCatalog.serialize(level, List.of(cow)).stream()
+                    .map(raw -> PlantingCatalog.decode(level.registryAccess(), (CompoundTag)raw))
+                    .filter(Objects::nonNull).toList();
+            var cookie = catalog.stream().filter(row -> row.seed().is(Items.COOKIE)).findFirst().orElseThrow();
+            h.assertTrue(cookie.source().equals("planting") && cookie.ruleId().equals(source.provider())
+                    && cookie.ticks()==20 && cookie.primary().is(Items.WHEAT) && cookie.page(0).hasRecipe(),
+                    "JEI receives the exact selected recipe, primary product and base cycle");
+            h.assertTrue(catalog.stream().anyMatch(row -> cow.equals(BioData.identity(row.seed()))
+                    && cow.equals(BioData.identity(row.primary())) && row.source().equals("biological")
+                    && !row.hasRecipe() && row.ticks()==Balance.LATE_TICKS.get()),
+                    "Biological previews retain species without inventing a crafting recipe");
         } finally {
             manager.replaceRecipes(old);
             CropSources.invalidate();
@@ -148,6 +166,10 @@ public final class PlantingCompatibilityTests {
         var seed = new ItemStack(Items.OAK_SAPLING);
         var before = CropSources.find(level, seed);
         long generation = CropSources.generation();
+        var clientManager = new RecipeManager(level.registryAccess());
+        CropSources.invalidateClient(clientManager);
+        h.assertTrue(before == CropSources.find(level,seed) && generation == CropSources.generation(),
+                "A client recipe refresh must never invalidate the integrated server's crop generation");
         var player = new net.minecraft.server.level.ServerPlayer(level.getServer(), level,
                 new com.mojang.authlib.GameProfile(UUID.randomUUID(), "CropCacheTest"),
                 net.minecraft.server.level.ClientInformation.createDefault());
@@ -280,6 +302,25 @@ public final class PlantingCompatibilityTests {
         for(var seed:allInputs) {
             h.assertTrue(Harvests.seed(seed,h.getLevel()),"Every loaded external recipe input is accepted: "+seed);
             h.assertTrue(listed.contains(AEItemKey.of(seed)),"JEI lists every recognized external recipe input: "+seed);
+        }
+        if(net.neoforged.fml.ModList.get().isLoaded("farmersdelight")) {
+            var tomatoSeed = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse("farmersdelight:tomato_seeds")));
+            var tomato = BuiltInRegistries.ITEM.get(ResourceLocation.parse("farmersdelight:tomato"));
+            var rotten = BuiltInRegistries.ITEM.get(ResourceLocation.parse("farmersdelight:rotten_tomato"));
+            for (var crop : List.of("tomato_seeds", "cabbage_seeds", "onion")) {
+                var seed = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse("farmersdelight:" + crop)));
+                var selected = CropSources.find(h.getLevel(), seed);
+                h.assertTrue(selected == null && !Cultivations.nativeProduct(seed, h.getLevel()).isEmpty(),
+                        "Imported recipes must not replace Farmer's Delight native loot for " + crop
+                                + " (selected " + CropSources.provider(h.getLevel(), seed) + ")");
+            }
+            var product = Cultivations.seed(tomatoSeed,h.getLevel(),BlockPos.ZERO);
+            h.assertTrue(product != null && product.essenceStack().is(tomato),
+                    "Stock targets must track tomatoes, not the rare rotten tomato byproduct");
+            var preview = catalog.stream().map(raw -> PlantingCatalog.decode(h.getLevel().registryAccess(), (CompoundTag)raw))
+                    .filter(row -> row != null && row.seed().is(tomatoSeed.getItem())).findFirst().orElseThrow();
+            h.assertTrue(preview.primary().is(tomato) && preview.outputs().stream().anyMatch(stack -> stack.is(rotten)),
+                    "JEI keeps rotten tomatoes as a possible drop without selecting them as the primary product");
         }
         if(net.neoforged.fml.ModList.get().isLoaded("immersiveengineering")) {
             var hemp=new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse("immersiveengineering:seed")));

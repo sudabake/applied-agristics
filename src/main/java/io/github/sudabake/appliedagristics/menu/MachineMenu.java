@@ -195,10 +195,26 @@ public final class MachineMenu extends appeng.menu.AEBaseMenu
       sync(server);
   }
 
+  // The three lists have different row sizes, but each snapshot declares its
+  // own number of scroll positions. Return the actual position with the rows.
+  public CompoundTag createSnapshot() {
+    var data = machine.snapshot(page, search);
+    if (data.contains("pages")) {
+      page = Math.clamp(page, 0, Math.max(0, data.getInt("pages") - 1));
+      data.putInt("page", page);
+    }
+    return data;
+  }
+
+  public void receiveSnapshot(CompoundTag data) {
+    state = data;
+    if (data.contains("page")) page = data.getInt("page");
+  }
+
   public void sync(ServerPlayer server) {
     boolean first=lastSync<0;
     lastSync = server.level().getGameTime();
-    state = machine.snapshot(page, search);
+    state = createSnapshot();
     state.putString("facing", PlanterOrientation.front(machine.getBlockState()).getName());
     var payload=new Messages.Snapshot(machine.getBlockPos(), containerId, sessionToken, state);
     if (first && Boolean.getBoolean("appliedagristics.clientSmoke")) {
@@ -235,6 +251,16 @@ public final class MachineMenu extends appeng.menu.AEBaseMenu
 
   private boolean moveToMachineInputs(ItemStack stack) {
     boolean moved = false;
+    if (machine instanceof AEProcessingMachine processor
+        && stack.is(appeng.core.definitions.AEItems.SPEED_CARD.asItem())) {
+      // The altar center accepts arbitrary ingredients. Only explicit placement
+      // may use a speed card as an ingredient, even when all four upgrades are full.
+      while (!stack.isEmpty() && processor.insertAcceleration(stack, false)) {
+        stack.shrink(1);
+        moved = true;
+      }
+      return moved;
+    }
     int start = 0, end = machineSlots;
     if (machine instanceof EarlyPlanter) {
       // Seeds are BlockItems too; a full seed slot must not redirect them to soil.

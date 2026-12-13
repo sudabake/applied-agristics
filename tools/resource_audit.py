@@ -49,6 +49,8 @@ def usage(assets):
     for path in (assets/'models/item').glob('*.json'):model('item/'+path.stem)
     # Explicit runtime roots outside the block and item model graph.
     model('block/bio_plant')
+    for tile in (assets/'models/block/frame_join').glob('*.json'):
+        model('block/frame_join/'+tile.stem)
     textures.add('block/network_planter_screen')
     alltex={path.relative_to(assets/'textures').with_suffix('').as_posix() for path in (assets/'textures').rglob('*.png')}
     allmodels={path.relative_to(assets/'models').with_suffix('').as_posix() for path in (assets/'models').rglob('*.json')}
@@ -117,7 +119,7 @@ def audit_jar(path,assets):
                 metadata=[kind for kind in png_chunks(data) if kind in ('tEXt','zTXt','iTXt','eXIf')]
                 if metadata:result['png_metadata'][name]=metadata
         dims=struct.unpack('>II',actual[base+'textures/block/network_planter_screen.png'][16:24])
-        if dims!=(10,260):result['problems'].append('Wrong controller screen atlas dimensions')
+        if dims!=(10,340):result['problems'].append('Wrong controller screen atlas dimensions')
         for retired in ('network_planter_idle','network_planter_off','network_planter_working','me_infusion_pedestal_top'):
             if base+'textures/block/'+retired+'.png' in names:
                 result['problems'].append('Retired machine artwork: '+retired)

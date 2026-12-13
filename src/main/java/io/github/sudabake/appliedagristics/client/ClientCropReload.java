@@ -8,5 +8,8 @@ import net.neoforged.fml.common.EventBusSubscriber;
 
 @EventBusSubscriber(modid=Agristics.ID,value=Dist.CLIENT)
 public final class ClientCropReload {
-    @SubscribeEvent public static void recipes(net.neoforged.neoforge.client.event.RecipesUpdatedEvent event) { CropSources.invalidate(); }
+    @SubscribeEvent public static void disconnect(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
+        io.github.sudabake.appliedagristics.logic.PlantingCatalog.loadClient(new net.minecraft.nbt.ListTag());
+    }
+    @SubscribeEvent public static void recipes(net.neoforged.neoforge.client.event.RecipesUpdatedEvent event) { CropSources.invalidateClient(event.getRecipeManager()); }
 }

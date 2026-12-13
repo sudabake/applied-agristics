@@ -11,7 +11,19 @@ import net.minecraft.world.item.*;
 
 /** Read-only possible-output catalog. Identifies outputs without placing plants in the world. */
 public final class PlantingCatalog {
-  public record Entry(ItemStack seed, List<ItemStack> outputs) {}
+  public record Entry(ItemStack seed, List<ItemStack> outputs, String source, String ruleId,
+                      ItemStack primary, int ticks) {
+    public Entry page(int start) {
+      return new Entry(seed, outputs.subList(start, Math.min(start+12, outputs.size())), source, ruleId, primary, ticks);
+    }
+
+    public boolean hasRecipe() {
+      return switch (source) {
+        case "planting", "cloche", "mekmm", "botany" -> true;
+        default -> false;
+      };
+    }
+  }
 
   private static final Map<net.minecraft.world.item.crafting.RecipeManager, ListTag> SERVER =
       new WeakHashMap<>();
@@ -27,6 +39,17 @@ public final class PlantingCatalog {
 
   public static ListTag serialize(ServerLevel level) {
     return SERVER.computeIfAbsent(level.getRecipeManager(), ignored -> build(level)).copy();
+  }
+
+  /** Keep species-specific recipes in the same server-authoritative catalog as ordinary crops. */
+  public static ListTag serialize(ServerLevel level, Collection<net.minecraft.resources.ResourceLocation> species) {
+    var result = serialize(level);
+    for (var id : species) {
+      var seed = io.github.sudabake.appliedagristics.biology.BioData.withIdentity(Agristics.BIO_SEED.get(), id);
+      var row = CropSources.probe("preview", "biological seed", seed, () -> entry(level, seed));
+      if (row != null) result.add(row);
+    }
+    return result;
   }
 
   public static int clientVersion() {
@@ -46,40 +69,59 @@ public final class PlantingCatalog {
   public static void indexClient(HolderLookup.Provider registries) {
     var seeds = new HashSet<AEItemKey>();
     for (var raw : client) {
-      var seed = ItemStack.parseOptional(registries, ((CompoundTag) raw).getCompound("seed"));
-      if (!seed.isEmpty()) seeds.add(AEItemKey.of(seed));
+      var key = CropSources.probe("read seed", "planting catalog", ItemStack.EMPTY, () -> {
+        var seed = ItemStack.parseOptional(registries, ((CompoundTag) raw).getCompound("seed"));
+        return seed.isEmpty() ? null : AEItemKey.of(seed);
+      });
+      if (key != null) seeds.add(key);
     }
     clientSeeds = Set.copyOf(seeds);
   }
 
+  public static boolean hasIndex() { return !clientSeeds.isEmpty(); }
+
   public static boolean isListed(ItemStack stack) {
-    return !stack.isEmpty() && clientSeeds.contains(AEItemKey.of(stack));
+    if (stack.isEmpty()) return false;
+    if (clientSeeds.contains(AEItemKey.of(stack))) return true;
+    // A renamed seed is still a valid native crop. Component-specific recipes only list matching variants.
+    return !stack.getComponentsPatch().isEmpty() && clientSeeds.contains(AEItemKey.of(new ItemStack(stack.getItem())));
   }
 
   public static List<Entry> clientEntries(HolderLookup.Provider registries) {
     var entries = new ArrayList<Entry>();
     for (var raw : client) {
-      var entry = (CompoundTag) raw;
-      var seed = ItemStack.parseOptional(registries, entry.getCompound("seed"));
-      if (seed.isEmpty()) continue;
-      var outputs = new ArrayList<ItemStack>();
-      for (var output : entry.getList("outputs", Tag.TAG_COMPOUND)) {
-        var stack = ItemStack.parseOptional(registries, (CompoundTag) output);
-        if (!stack.isEmpty()) outputs.add(stack.copyWithCount(1));
-      }
-      entries.add(new Entry(seed, List.copyOf(outputs)));
+      var row = CropSources.probe("read preview", "planting catalog", ItemStack.EMPTY,
+          () -> decode(registries, (CompoundTag) raw));
+      if (row != null) entries.add(row);
     }
     return entries;
+  }
+
+  public static Entry decode(HolderLookup.Provider registries, CompoundTag entry) {
+    var seed = ItemStack.parseOptional(registries, entry.getCompound("seed"));
+    if (seed.isEmpty()) return null;
+    var outputs = new ArrayList<ItemStack>();
+    for (var output : entry.getList("outputs", Tag.TAG_COMPOUND)) {
+      var stack = ItemStack.parseOptional(registries, (CompoundTag) output);
+      if (stack.isEmpty()) return null;
+      outputs.add(stack.copyWithCount(1));
+    }
+    int index = entry.getInt("primary");
+    if (index < 0 || index >= outputs.size()) return null;
+    return new Entry(seed, List.copyOf(outputs), entry.getString("source"), entry.getString("rule"),
+        outputs.get(index), entry.getInt("ticks"));
   }
 
   private static ListTag build(ServerLevel level) {
     var candidates = new LinkedHashMap<AEItemKey, ItemStack>();
     for (var item : BuiltInRegistries.ITEM) {
       if (item == Agristics.BIO_SEED.get()) continue;
-      var stack = new ItemStack(item);
-      if (Boolean.TRUE.equals(CropSources.probe("enumerate", "native crop", stack, () -> Harvests.seed(stack)))
-          || Crops.seed(stack) != null)
-        candidates.put(AEItemKey.of(stack), stack);
+      try {
+        var stack = new ItemStack(item);
+        if (Harvests.seed(stack) || Crops.seed(stack) != null) add(candidates, stack);
+      } catch (RuntimeException | LinkageError error) {
+        CropSources.reportFailure("enumerate", String.valueOf(BuiltInRegistries.ITEM.getKey(item)), ItemStack.EMPTY, error);
+      }
     }
     for (var holder : level.getRecipeManager().getAllRecipesFor(Agristics.PLANTING_TYPE.get())) {
       var inputs = CropSources.probe("enumerate", holder.id().toString(), ItemStack.EMPTY,
@@ -96,6 +138,7 @@ public final class PlantingCatalog {
     if (imported != null) for (var stack : imported) add(candidates, stack);
     var entries = new ListTag();
     for (var seed : candidates.values()) {
+      if (seed.is(Agristics.BIO_SEED.get())) continue; // Synced once per registered biological identity.
       var entry = CropSources.probe("preview", "planting catalog", seed, () -> entry(level, seed));
       if (entry != null) entries.add(entry);
     }
@@ -105,17 +148,20 @@ public final class PlantingCatalog {
   private static CompoundTag entry(ServerLevel level, ItemStack seed) {
     if (!Harvests.seed(seed, level)) return null;
     var source = CropSources.find(level, seed);
+    var crop = Cultivations.seed(seed, level, BlockPos.ZERO);
+    if (crop == null) return null;
+    var primary = crop.essenceStack();
     var outputs = new LinkedHashMap<AEItemKey, ItemStack>();
-    add(outputs, seed);
+    if (primary.isEmpty()) return null;
+    outputs.put(AEItemKey.of(seed), seed.copyWithCount(1));
+    outputs.put(AEItemKey.of(primary), primary.copyWithCount(1));
     if (source != null) {
-      add(outputs, source.product());
       var preview = CropSources.probe("preview", source.provider(), seed, () -> source.previewOutputs(level));
       if (preview != null) for (var stack : preview) add(outputs, stack);
-    } else {
-      var crop = Crops.seed(seed);
-      if (crop != null) {
-        add(outputs, new ItemStack(crop.getEssenceItem()));
-        if (crop != com.blakebr0.mysticalagriculture.lib.ModCrops.INFERIUM
+    } else if (crop.biology() == null) {
+      var mystical = Crops.seed(seed);
+      if (mystical != null) {
+        if (mystical != com.blakebr0.mysticalagriculture.lib.ModCrops.INFERIUM
             && com.blakebr0.mysticalagriculture.config.ModConfigs.FERTILIZED_ESSENCE_DROP_CHANCE.get() > 0)
           add(outputs, new ItemStack(com.blakebr0.mysticalagriculture.init.ModItems.FERTILIZED_ESSENCE.get()));
       } else {
@@ -123,6 +169,19 @@ public final class PlantingCatalog {
       }
     }
     var entry = new CompoundTag();
+    String origin = source != null ? source.kind() : crop.biology() != null ? "biological"
+        : Crops.seed(seed) != null ? "mystical" : "native";
+    entry.putString("source", origin);
+    entry.putString("rule", source != null ? source.ruleId() : crop.getId().toString());
+    entry.putInt("primary", AEItemKey.of(seed).equals(AEItemKey.of(primary)) ? 0 : 1);
+    // The array's configured cycle before speed modules. World-dependent providers may adjust it locally.
+    int ticks = source == null ? Balance.LATE_TICKS.get() : source.ticks();
+    if ("botany".equals(origin)) {
+      var duration = CropSources.probe("preview cycle", source.provider(), seed,
+          () -> source.ticks(level, BlockPos.ZERO, source.networkSoil()));
+      if (duration != null && duration > 0) ticks = duration;
+    }
+    entry.putInt("ticks", ticks);
     entry.put("seed", seed.save(level.registryAccess()));
     var list = new ListTag();
     for (var stack : outputs.values()) list.add(stack.save(level.registryAccess()));
@@ -131,6 +190,10 @@ public final class PlantingCatalog {
   }
 
   private static void add(Map<AEItemKey, ItemStack> outputs, ItemStack stack) {
-    if (!stack.isEmpty()) outputs.put(AEItemKey.of(stack), stack.copyWithCount(1));
+    if (stack == null || stack.isEmpty()) return;
+    try { outputs.put(AEItemKey.of(stack), stack.copyWithCount(1)); }
+    catch (RuntimeException | LinkageError error) {
+      CropSources.reportFailure("index item", "planting catalog", stack, error);
+    }
   }
 }

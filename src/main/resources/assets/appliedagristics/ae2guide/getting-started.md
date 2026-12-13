@@ -24,6 +24,8 @@ The Basic Planter grows one crop at a time. It works before you have an ME netwo
 
 If a crop needs a special block or soil, check the requirements shown on screen. If the output is full, the planter holds its completed harvest until there is room.
 
+Press **F3 + H** to enable advanced tooltips. Hover over a seed or output on the JEI planting page to see its source, recipe or rule ID, main output and base ME cycle.
+
 ## Next step
 
 Use the Basic Planter to craft the <ItemLink id="appliedagristics:network_planter" />. JEI shows recipes and the possible harvests for each crop.

@@ -26,6 +26,7 @@ public final class PlanterStructure {
     private List<EssenceVault> outputVaults = List.of();
     private NetworkAccess access;
     private boolean dirty = true, checking;
+    private BlockPos waitingFor;
     private PlanterLayout.Result result = new PlanterLayout.Result(false, "unformed", 0, 0, 0);
     public PlanterStructure(NetworkPlanter controller) { this.controller = controller; }
     public NetworkPlanter controller() { return controller; }
@@ -45,18 +46,39 @@ public final class PlanterStructure {
     private final appeng.api.storage.MEStorage outputs = new appeng.api.storage.MEStorage() {
         @Override public net.minecraft.network.chat.Component getDescription() { return controller.getDisplayName(); }
         @Override public long insert(appeng.api.stacks.AEKey key,long amount,appeng.api.config.Actionable mode,appeng.api.networking.security.IActionSource source) {
-            if (!formed() || !(key instanceof appeng.api.stacks.AEItemKey item) || amount<=0) return 0;
-            boolean simulate=mode==appeng.api.config.Actionable.SIMULATE; long left=amount;
-            for (var vault:outputVaults) { left-=vault.storeProduced(item,left,simulate); if (left==0) break; }
-            if (left>0 && !outputVaults.isEmpty() && Balance.CROP_VAULT_CAPACITY.get()>=0)
-                left-=access.insertOverflow(item,left,mode);
-            for (var port:ports) if (!port.isInput() && left>0) left-=port.insertLocal(item,left,simulate);
-            return amount-left;
+            return key instanceof appeng.api.stacks.AEItemKey item ? route(item,amount,mode,null) : 0;
         }
         @Override public long extract(appeng.api.stacks.AEKey key,long amount,appeng.api.config.Actionable mode,appeng.api.networking.security.IActionSource source) { return 0; }
         @Override public void getAvailableStacks(appeng.api.stacks.KeyCounter out) { }
     };
     public appeng.api.storage.MEStorage outputs() { return outputs; }
+    /** Counts only accepted writes, across retries of one harvest. Never consulted by production. */
+    public static final class Delivery {
+        public long seeds, vault, network, port;
+        private static long sum(long old,long accepted) {
+            return old + Math.min(Long.MAX_VALUE-old,accepted);
+        }
+        public void addSeeds(long accepted) { seeds=sum(seeds,accepted); }
+    }
+
+    public long route(appeng.api.stacks.AEItemKey item, long amount, appeng.api.config.Actionable mode, Delivery delivery) {
+        if (!formed() || amount<=0) return 0;
+        boolean simulate=mode==appeng.api.config.Actionable.SIMULATE;
+        if (simulate) delivery=null;
+        long left=amount;
+        for (var vault:outputVaults) { left-=vault.storeProduced(item,left,simulate); if (left==0) break; }
+        if (delivery!=null) delivery.vault=Delivery.sum(delivery.vault,amount-left);
+        if (left>0 && !outputVaults.isEmpty() && Balance.CROP_VAULT_CAPACITY.get()>=0) {
+            long accepted=access.insertOverflow(item,left,mode);
+            left-=accepted;
+            if (delivery!=null) delivery.network=Delivery.sum(delivery.network,accepted);
+        }
+        long offered=left;
+        for (var port:ports) if (!port.isInput() && left>0) left-=port.insertLocal(item,left,simulate);
+        if (delivery!=null) delivery.port=Delivery.sum(delivery.port,offered-left);
+        return amount-left;
+    }
+
     public void refreshOutputOrder() {
         outputVaults = vaults.stream().sorted(Comparator.comparingInt(EssenceVault::getPriority).reversed()).toList();
     }
@@ -141,6 +163,9 @@ public final class PlanterStructure {
             if (state.hasProperty(PlanterPartBlock.FORMED) && state.getValue(PlanterPartBlock.FORMED))
                 level.setBlock(pos, state.setValue(PlanterPartBlock.FORMED, false).setValue(PlanterPartBlock.CELL,0), Block.UPDATE_CLIENTS);
         }
+        // UPDATE_CLIENTS does not send neighbour updates. Wake only arrays waiting for our cells.
+        for (var other:LOADED.getOrDefault(level,Set.of()))
+            if (other.waitingFor!=null && positions.contains(other.waitingFor)) other.dirty=true;
         positions = List.of();
     }
     private void reject(String status) { clearFormation(); result=invalid(status); }
@@ -151,6 +176,7 @@ public final class PlanterStructure {
         checking = true;
         try {
             dirty = false;
+            waitingFor = null;
             var facing = controller.getBlockState().getValue(PlanterPartBlock.FACING);
             Direction right = facing.getClockWise(), back = facing.getOpposite();
             var origin = controller.getBlockPos().below().relative(right, -1);
@@ -161,7 +187,7 @@ public final class PlanterStructure {
                 var pos = origin.relative(right,x).relative(back,z).above(y);
                 if (!level.hasChunkAt(pos)) { reject("structure_unloaded"); return; }
                 var owner = ownerAt(level,pos);
-                if (owner != null && owner != this) { reject("structure_overlap"); return; }
+                if (owner != null && owner != this) { waitingFor=pos.immutable(); reject("structure_overlap"); return; }
                 var state = level.getBlockState(pos); cells[PlanterLayout.index(x,y,z)] = role(state); members.add(pos);
                 if (SeedStorage.isStorage(state)) {
                     if (!(level.getBlockEntity(pos) instanceof SeedStorage seed)) { dirty=true; reject("unformed"); return; }

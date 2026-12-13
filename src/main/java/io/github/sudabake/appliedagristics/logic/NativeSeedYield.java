@@ -44,11 +44,14 @@ public final class NativeSeedYield {
         if (!element.isJsonObject()) return;
         var object=element.getAsJsonObject(); String type=object.has("type") && object.get("type").isJsonPrimitive() ? object.get("type").getAsString() : "";
         boolean variable=inherited || increases(object.get("functions")) || object.has("rolls") && maximum(object.get("rolls"))>1;
-        if (type.equals("minecraft:item") && object.has("name") && object.get("name").getAsString().equals(seed)) matches.add(variable);
-        if (type.equals("minecraft:loot_table") && object.has("value") && object.get("value").isJsonPrimitive()) {
-            String id=object.get("value").getAsString();
-            if (seen.add(id)) {
-                var key=net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE,net.minecraft.resources.ResourceLocation.parse(id));
+        if (type.equals("minecraft:item") && object.has("name") && object.get("name").isJsonPrimitive() && object.get("name").getAsString().equals(seed)) matches.add(variable);
+        if (type.equals("minecraft:loot_table")) {
+            var ref = object.has("value") && object.get("value").isJsonPrimitive()
+                    ? object.get("value") : object.get("name");
+            var id = ref != null && ref.isJsonPrimitive()
+                    ? net.minecraft.resources.ResourceLocation.tryParse(ref.getAsString()) : null;
+            if (id != null && seen.add(id.toString())) {
+                var key=net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE,id);
                 LootTable.DIRECT_CODEC.encodeStart(level.registryAccess().createSerializationContext(JsonOps.INSTANCE),level.getServer().reloadableRegistries().getLootTable(key)).result()
                     .ifPresent(e->collect(level,e,seed,matches,seen,true));
             }

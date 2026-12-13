@@ -58,7 +58,7 @@ public final class BioLootCatalog {
                 var prefix = id.getPath().equals("sheep") && id.getNamespace().equals("minecraft") ? "entities/sheep/" : "entities/" + id.getPath() + "/";
                 for (var key : level.getServer().reloadableRegistries().getKeys(Registries.LOOT_TABLE))
                     if (key.getNamespace().equals(id.getNamespace()) && key.getPath().startsWith(prefix)) collectTable(level, key, items, new HashSet<>());
-            } catch (RuntimeException exception) {
+            } catch (RuntimeException | LinkageError exception) {
                 org.slf4j.LoggerFactory.getLogger("AppliedAgristics").warn("Unable to enumerate biological loot for {}", id, exception);
             }
             // These are created by entity/world code instead of ordinary loot table entries.
@@ -150,7 +150,7 @@ public final class BioLootCatalog {
             entry.put("items", list);
             entities.add(entry);
         });
-        var pages = splitCatalog(entities, PlantingCatalog.serialize(level));
+        var pages = splitCatalog(entities, PlantingCatalog.serialize(level, data.keySet()));
         if (Boolean.getBoolean("appliedagristics.clientSmoke")) {
             int bytes = 0;
             for (var page : pages) {

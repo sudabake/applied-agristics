@@ -47,7 +47,7 @@ dependencies {
         runtimeOnly "maven.modrinth:botany-pots:21.1.44"
         runtimeOnly "maven.modrinth:bookshelf-lib:21.1.81"
         if (project.hasProperty('prickleJar')) runtimeOnly files(project.property('prickleJar'))
-        else runtimeOnly "maven.modrinth:prickle:21.1.11"
+        else runtimeOnly "maven.modrinth:prickle:EE1FHDyD" // NeoForge 21.1.11, shared version number also resolves to Fabric
     }
     if (project.hasProperty('botanyTreesJar')) runtimeOnly files(project.property('botanyTreesJar'))
     if (project.hasProperty('performanceReferenceJar')) runtimeOnly files(project.property('performanceReferenceJar'))

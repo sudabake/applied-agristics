@@ -80,6 +80,8 @@ public final class NativeTrees {
 
     private record Source(ItemStack seed,BlockStateProvider trunk,List<ItemStack> logs,BlockState display,
                           ResourceKey<LootTable> table) implements CropSource {
+        @Override public String kind() { return "tree"; }
+        @Override public String ruleId() { return table.location().toString(); }
         @Override public String provider() { return "native tree (" + table.location() + ")"; }
         @Override public ItemStack product() { return logs.getFirst().copy(); }
         @Override public List<ItemStack> previewOutputs(ServerLevel level) {

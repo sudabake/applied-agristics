@@ -28,6 +28,17 @@ import static io.github.sudabake.appliedagristics.multiblock.PlanterLayout.Role.
 public final class ArrayConstruction {
     private record Cell(BlockPos pos, BlockState state, int index) {}
 
+    private record Supply(int slot, Item item, int amount) {
+        boolean available(net.minecraft.world.entity.player.Inventory bag) {
+            var stack=bag.getItem(slot);
+            return stack.is(item) && !carriesData(stack) && stack.getCount()>=amount;
+        }
+    }
+
+    private static boolean carriesData(ItemStack stack) {
+        return stack.has(net.minecraft.core.component.DataComponents.BLOCK_ENTITY_DATA);
+    }
+
     private ArrayConstruction() {}
 
     public static void build(NetworkPlanter controller, ServerPlayer player) {
@@ -85,6 +96,15 @@ public final class ArrayConstruction {
         var missing = new ArrayList<Role>();
         if (count(counts,ACCESS)==0) missing.add(ACCESS);
         var inventory = player.getInventory();
+        // A raw setBlock cannot restore BlockItem components. Plan and consume only plain stacks.
+        var available = new LinkedHashMap<Item,Integer>();
+        if (!creative) {
+            for (int slot=0;slot<inventory.getContainerSize();slot++) {
+                var stack=inventory.getItem(slot);
+                if (!stack.isEmpty() && !carriesData(stack))
+                    available.merge(stack.getItem(),stack.getCount(),Integer::sum);
+            }
+        }
         if (creative) {
             for (var role : List.of(INPUT,SEEDS,OUTPUT,VAULT,SPEED,PARALLEL,CONVERSION)) {
                 int wanted = (int) java.util.Arrays.stream(template).filter(part -> part==role).count();
@@ -92,16 +112,28 @@ public final class ArrayConstruction {
             }
         } else {
             if (count(counts,INPUT)+count(counts,SEEDS)==0) {
-                if (inventory.countItem(block(INPUT).asItem())==0 && inventory.countItem(block(SEEDS).asItem())==0) {
+                if (available.containsKey(block(INPUT).asItem())) missing.add(INPUT);
+                else if (available.containsKey(block(SEEDS).asItem())) missing.add(SEEDS);
+                else {
+                    if (inventory.countItem(block(SEEDS).asItem())>0) {
+                        say(player,"gui.appliedagristics.build_place_storage");
+                        return;
+                    }
                     say(player,"gui.appliedagristics.build_need_seed");
                     missing.add(INPUT);
-                } else missing.add(inventory.countItem(block(INPUT).asItem())>0 ? INPUT : SEEDS);
+                }
             }
             if (count(counts,OUTPUT)+count(counts,VAULT)==0) {
-                if (inventory.countItem(block(OUTPUT).asItem())==0 && inventory.countItem(block(VAULT).asItem())==0) {
+                if (available.containsKey(block(OUTPUT).asItem())) missing.add(OUTPUT);
+                else if (available.containsKey(block(VAULT).asItem())) missing.add(VAULT);
+                else {
+                    if (inventory.countItem(block(VAULT).asItem())>0) {
+                        say(player,"gui.appliedagristics.build_place_storage");
+                        return;
+                    }
                     say(player,"gui.appliedagristics.build_need_output");
                     missing.add(OUTPUT);
-                } else missing.add(inventory.countItem(block(OUTPUT).asItem())>0 ? OUTPUT : VAULT);
+                }
             }
         }
         if (missing.size()>shell.size()) {
@@ -133,7 +165,7 @@ public final class ArrayConstruction {
         boolean suppliesMissing = false;
         if (!creative) {
             for (var entry:supplies.entrySet()) {
-                int needed = entry.getValue()-inventory.countItem(entry.getKey());
+                int needed = entry.getValue()-available.getOrDefault(entry.getKey(),0);
                 if (needed>0) {
                     suppliesMissing = true;
                     say(player,"gui.appliedagristics.build_need_items",needed,entry.getKey().getDescription());
@@ -146,6 +178,18 @@ public final class ArrayConstruction {
         }
         if (suppliesMissing || states.isEmpty()) return;
 
+        var payments = new ArrayList<Supply>();
+        if (!creative) {
+            for (int i=0; i<inventory.getContainerSize(); i++) {
+                var stack = inventory.getItem(i);
+                if (carriesData(stack)) continue;
+                int used = Math.min(stack.getCount(),supplies.getOrDefault(stack.getItem(),0));
+                if (used==0) continue;
+                supplies.computeIfPresent(stack.getItem(),(item,left) -> left-used);
+                payments.add(new Supply(i,stack.getItem(),used));
+            }
+            if (supplies.values().stream().anyMatch(left -> left!=0)) return;
+        }
         var snapshots = new ArrayList<BlockSnapshot>();
         boolean complete = false;
         try {
@@ -161,19 +205,17 @@ public final class ArrayConstruction {
                 say(player,"gui.appliedagristics.build_denied");
                 return;
             }
+            // Place callbacks can change the player's inventory or the tentative structure.
+            for (var payment:payments) if (!payment.available(inventory)) return;
+            for (var entry:states.entrySet())
+                if (!level.getBlockState(entry.getKey().pos()).is(entry.getValue().getBlock())) return;
             complete = true;
         } finally {
             if (!complete) for (var snapshot:snapshots.reversed()) snapshot.restore(Block.UPDATE_ALL);
         }
 
         if (!creative) {
-            for (int i=0; i<inventory.getContainerSize(); i++) {
-                var stack = inventory.getItem(i);
-                int used = Math.min(stack.getCount(),supplies.getOrDefault(stack.getItem(),0));
-                if (used==0) continue;
-                supplies.computeIfPresent(stack.getItem(),(item,left) -> left-used);
-                stack.shrink(used);
-            }
+            for (var payment:payments) inventory.getItem(payment.slot()).shrink(payment.amount());
             inventory.setChanged();
         }
         states.forEach((cell,state) -> {

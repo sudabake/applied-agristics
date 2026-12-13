@@ -8,6 +8,9 @@ import java.util.List;
 
 /** Only explicit recipes and optional providers implement this; native MA/loot remain in Harvests. */
 public interface CropSource {
+    /** Stable category for client diagnostics. provider() remains the resolved recipe identifier. */
+    default String kind() { return "planting"; }
+    default String ruleId() { return provider(); }
     default String provider() { return "native crop"; }
     ItemStack product();
     default List<ItemStack> previewOutputs(ServerLevel level) { return List.of(product()); }

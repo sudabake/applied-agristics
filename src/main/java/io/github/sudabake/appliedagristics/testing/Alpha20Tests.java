@@ -38,6 +38,20 @@ public final class Alpha20Tests {
         bank.loadWithComponents(save,h.getLevel().registryAccess());
         for(int i=0;i<20;i++) h.assertTrue(bank.count(AEItemKey.of(new ItemStack(Crops.all().get(i).getSeedsItem())))==capacity,"Every current count survives saving");
         h.assertTrue(bank.count(wheat)==10_000_000_000L,"Existing large counts survive loading");
+        var inventory=h.makeMockPlayer(GameType.SURVIVAL).getInventory();
+        var menu=new MachineMenu(1,inventory,bank);
+        menu.page=999;
+        var view=menu.createSnapshot();
+        int last=view.getInt("pages")-1;
+        h.assertTrue(last>0 && menu.page==last && view.getInt("page")==last,"Seed bank returns actual offset");
+        menu.page=999;
+        menu.receiveSnapshot(view);
+        h.assertTrue(menu.page==last,"Client scrollbar follows the rows in the snapshot");
+        var vault=new EssenceVault(bank.getBlockPos(),Agristics.ESSENCE_VAULT.get().defaultBlockState());
+        vault.setLevel(h.getLevel());
+        var other=new MachineMenu(2,inventory,vault);
+        other.page=9;
+        h.assertTrue(other.createSnapshot().getInt("page")==0 && other.page==0,"An empty vault resets its scrollbar");
         h.assertTrue(bank.extractFree(wheat,1,appeng.api.config.Actionable.MODULATE)==1,"Existing excess remains retrievable");
         h.succeed();
     }
@@ -53,7 +67,13 @@ public final class Alpha20Tests {
                 h.assertTrue(a.tasks.get(crop.getId()).progress==5,"Multiple species do not grant any production bonus");
             }
             var player=h.makeMockPlayer(GameType.SURVIVAL);player.getPersistentData().putBoolean("appliedagristics.hideOrdinary",true);
-            h.assertTrue(new MachineMenu(1,player.getInventory(),a).search.equals("hide_ordinary"),"Reopening restores the player's crop filter");h.succeed();
+            var menu=new MachineMenu(1,player.getInventory(),a);
+            h.assertTrue(menu.search.equals("hide_ordinary"),"Reopening restores the player's crop filter");
+            var data=menu.createSnapshot();
+            menu.page=3;
+            menu.receiveSnapshot(data);
+            h.assertTrue(menu.page==0,"Server-side filtering resets the client offset");
+            h.succeed();
         });
     }
 }

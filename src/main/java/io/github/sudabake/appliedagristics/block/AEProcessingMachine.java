@@ -136,7 +136,8 @@ public abstract class AEProcessingMachine extends GridMachine
 
       @Override
       public ItemStack extractItem(int slot, int amount, boolean simulate) {
-        return slot == outputSlot && (mode() == 2 || mode() == 3)
+        // A pending pattern owns its result until delivery or manual recovery.
+        return !craftingDelivery && slot == outputSlot && (mode() == 2 || mode() == 3)
             ? items.extractItem(slot, amount, simulate)
             : ItemStack.EMPTY;
       }

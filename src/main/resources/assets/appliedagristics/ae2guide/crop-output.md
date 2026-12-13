@@ -32,3 +32,5 @@ With both blocks present, the Crop Storage receives harvests first. Its default 
 Set the controller's **Stock Target** to the desired quantity in ME. At `-1`, production continues whenever there is output space. The **Enable new crops** switch applies the first time a crop enters the array.
 
 The formed array provides its own planting environment. Find the possible outputs of crops, saplings, and compatible planting recipes in JEI.
+
+Hover over a crop’s status in the controller to see where its last harvest went and which items are still waiting for space.

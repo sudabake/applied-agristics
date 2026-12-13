@@ -82,6 +82,7 @@ public final class BotanyCrops {
     }
     private record Source(ResourceLocation id, BasicCrop crop, ItemStack seed, ItemStack networkSoil,
                           Soil networkGround, ItemStack product, boolean reproduces, int ticks, BlockState display) implements CropSource {
+        @Override public String kind() { return "botany"; }
         @Override public String provider() { return id.toString(); }
         @Override public List<ItemStack> previewOutputs(ServerLevel level) {
             return crop.getBasicProperties().drops().stream()

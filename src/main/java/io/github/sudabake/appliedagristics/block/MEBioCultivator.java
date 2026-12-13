@@ -72,6 +72,10 @@ public final class MEBioCultivator extends AEProcessingMachine {
       status = "offline";
       return;
     }
+    if (craftingDelivery && !items.getStackInSlot(outputSlot).isEmpty()) {
+      status = "output_full";
+      return;
+    }
     if (!ready()) {
       status = "missing_inputs";
       return;

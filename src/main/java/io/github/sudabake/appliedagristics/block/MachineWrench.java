@@ -31,9 +31,19 @@ public final class MachineWrench {
         if (player.isShiftKeyDown()) {
             if (NeoForge.EVENT_BUS.post(new BlockEvent.BreakEvent(level,pos,state,player)).isCanceled()) return;
             var drops=Block.getDrops(state,server,pos,level.getBlockEntity(pos),player,stack);
+            for (var drop:drops) {
+                if (drop.has(net.minecraft.core.component.DataComponents.BLOCK_ENTITY_DATA)
+                        && PlayerTransfers.insert(player,drop,true)<drop.getCount()) {
+                    player.sendSystemMessage(Component.translatable("gui.appliedagristics.storage_no_room"));
+                    return;
+                }
+            }
             if (!level.removeBlock(pos,false)) return;
             server.playSound(null,pos,state.is(Agristics.CULTIVATION_CHAMBER.get()) ? SoundEvents.GLASS_BREAK : SoundEvents.ITEM_FRAME_REMOVE_ITEM,SoundSource.BLOCKS,.7f,1f);
-            for (var drop:drops) { player.getInventory().add(drop); if (!drop.isEmpty()) player.drop(drop,false); }
+            for (var drop:drops) {
+                drop.shrink(PlayerTransfers.insert(player,drop,false));
+                if (!drop.isEmpty()) player.drop(drop,false);
+            }
         } else if (level.getBlockEntity(pos) instanceof IOControls io) {
             int side=event.getHitVec().getDirection().ordinal(); int next=(io.sideMode(side)&2)==0 ? 3 : 1;
             io.configureSide(side,next);

@@ -25,6 +25,13 @@ public final class TestingBootstrap {
         var id=PlantingCompatibilityTests.SAPLING_WITHOUT_GROWER;
         event.register(Registries.BLOCK,id,() -> new SaplingBlock(null,BlockBehaviour.Properties.of()));
         event.register(Registries.ITEM,id,() -> new BlockItem(BuiltInRegistries.BLOCK.get(id),new Item.Properties()));
+        var badAge = PlantingCompatibilityTests.BAD_AGE;
+        event.register(Registries.BLOCK, badAge, () -> new net.minecraft.world.level.block.CropBlock(BlockBehaviour.Properties.of()) {
+            @Override public BlockState getStateForAge(int age) {
+                throw new IllegalStateException("Test fixture: invalid maturity callback");
+            }
+        });
+        event.register(Registries.ITEM, badAge, () -> new BlockItem(BuiltInRegistries.BLOCK.get(badAge), new Item.Properties()));
         event.register(Registries.BLOCK, PlantingCompatibilityTests.FAILING_CROP, () -> new Block(BlockBehaviour.Properties.of()) {
             @Override public java.util.List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
                 throw new IllegalStateException("Test fixture: harvest provider failed");

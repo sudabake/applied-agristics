@@ -1,6 +1,7 @@
 package io.github.sudabake.appliedagristics;
 
 import com.blakebr0.mysticalagriculture.api.crop.Crop;
+import io.github.sudabake.appliedagristics.logic.CropSources;
 import com.blakebr0.mysticalagriculture.registry.CropRegistry;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.BlockItem;
@@ -15,20 +16,42 @@ public final class Crops {
     private Crops() {}
     private record Index(int size, Map<Item, Crop> seeds, Set<Item> essences) {}
     private static volatile Index currentIndex = new Index(-1, Map.of(), Set.of());
+    public static void invalidate() { currentIndex = new Index(-1, Map.of(), Set.of()); }
     private static Index index() {
         var crops = CropRegistry.getInstance().getCrops();
         var existing = currentIndex; if (existing.size == crops.size()) return existing;
         var seeds = new IdentityHashMap<Item, Crop>();
         Set<Item> essences = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-        for (var crop : crops) { seeds.put(crop.getSeedsItem(), crop); essences.add(crop.getEssenceItem()); }
+        int slot=0;
+        for (var crop : crops) {
+            String provider = "mysticalagriculture/" + slot++;
+            try {
+                // Resolve both halves before publishing either one. Broken optional crops stay isolated.
+                var seed = crop.getSeedsItem();
+                var essence = crop.getEssenceItem();
+                if (seed == null || essence == null || seed == net.minecraft.world.item.Items.AIR
+                        || essence == net.minecraft.world.item.Items.AIR || crop.getId() == null) continue;
+                seeds.put(seed, crop);
+                essences.add(essence);
+            } catch (RuntimeException | LinkageError error) {
+                CropSources.reportFailure("index", provider, ItemStack.EMPTY, error);
+            }
+        }
         // Publish a complete immutable snapshot; integrated client and server can initialize concurrently.
         var next = new Index(crops.size(), java.util.Collections.unmodifiableMap(seeds), java.util.Collections.unmodifiableSet(essences));
         currentIndex = next; return next;
     }
-    public static List<Crop> all() { return CropRegistry.getInstance().getCrops().stream().filter(Crop::isEnabled).toList(); }
+    public static List<Crop> all() { return CropRegistry.getInstance().getCrops().stream()
+            .filter(crop -> Boolean.TRUE.equals(CropSources.probe("enumerate", "mysticalagriculture", ItemStack.EMPTY,
+                    () -> crop.isEnabled() && index().seeds.get(crop.getSeedsItem()) == crop))).toList(); }
     public static Crop seed(ItemStack stack) {
         if (stack.isEmpty()) return null;
-        var crop = index().seeds.get(stack.getItem()); return crop != null && crop.isEnabled() ? crop : null;
+        var crop = index().seeds.get(stack.getItem()); if (crop == null) return null;
+        try { return crop.isEnabled() ? crop : null; }
+        catch (RuntimeException | LinkageError error) {
+            CropSources.reportFailure("check availability", "mysticalagriculture", stack, error);
+            return null;
+        }
     }
     public static boolean essence(ItemStack stack) {
         if (stack.isEmpty()) return false;

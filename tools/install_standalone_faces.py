@@ -17,6 +17,10 @@ def install(assets=None):
     assets = Path(assets) if assets else A
     textures, models = assets / 'textures/block', assets / 'models/block'
     source = ROOT / 'art/approved/machine_frame_16_20261105/runtime'
+    for tile in (source / 'frame_join').glob('*.png'):
+        (textures / 'frame_join').mkdir(exist_ok=True)
+        shutil.copyfile(tile, textures / 'frame_join' / tile.name)
+        write(models / 'frame_join' / (tile.stem+'.json'), {'parent':'minecraft:block/cube_all','textures':{'all':NS+'frame_join/'+tile.stem}})
     for path in source.glob('*.png'):
         shutil.copyfile(path, textures / path.name)
     write(textures / 'me_bio_cultivator_front.png.mcmeta',

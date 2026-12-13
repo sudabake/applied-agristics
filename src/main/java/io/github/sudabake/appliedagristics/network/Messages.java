@@ -85,7 +85,7 @@ public final class Messages {
             if (player.containerMenu==menu) menu.sync(player);
         }));
         registrar.playToClient(Snapshot.TYPE, Snapshot.CODEC, (p, context) -> context.enqueueWork(() -> {
-            if (context.player().containerMenu instanceof MachineMenu menu && menu.matches(p.pos, p.containerId, p.sessionToken) && p.data != null) menu.state = p.data;
+            if (context.player().containerMenu instanceof MachineMenu menu && menu.matches(p.pos, p.containerId, p.sessionToken) && p.data != null) menu.receiveSnapshot(p.data);
         }));
     }
 }

@@ -1,27 +1,25 @@
-# Applied Agristics 1.4.1
+# Applied Agristics 1.4.2
 
-## 中文
+Minecraft 1.21.1 · NeoForge · Java 21
 
-应用农业 1.4.1 是 Minecraft 1.21.1 NeoForge 修复版，重点改善旧存档和模组作物兼容。
+## 应用农业
 
-- 修复缺少原生长树定义的模组树苗可能导致进世界失败的问题。无效的土壤或掉落表定义会被跳过，机器会尝试下一条可用规则。
-- 单种作物收获失败时暂停对应任务，释放占用的种子并保留已支付的进度。阵列中的其他作物可以继续运行。
-- 种子仓、种植机和 JEI 使用统一的服务端作物识别。普通作物使用稳定的主产物作为库存目标，通用树苗的预览与生产使用同一个树干来源。
-- 修正 Botany Pots 的配方回退。园艺玻璃罩与 MekMM 同时匹配时，优先采用可用的玻璃罩配方。
-- 玩家进服复用已有目录，数据包重载时再刷新。作物目录分批同步。
-- 升级会保留旧 ME 种子仓的种子数量与物种身份。默认每种 256 颗的上限只限制新存入。
+- 农业阵列框架、控制器、端口、仓储和升级模块现在共用连接边框，无需额外模组。控制器离线时显示静止花朵，成型且联网后持续旋转。ME 种子仓灯点为固定装饰。
+- 更新基础种植机、培养仓和营养试剂外观。ME 生物培养器采用封闭玻璃前窗，选中轮廓与机身对齐。保留原有生物种子和精华贴图。
+- 控制器可查看最近一批收成的分配情况和待输出数量。开启 F3 + H 后，在 JEI 种植产物页悬停可查看作物规则来源、主产物和 ME 基础周期。
+- 调整种植配方优先级，整合包可覆盖内置规则。改进第三方作物和树木识别、多个种子仓间的溢出分配，以及共享墙体释放后的结构重检。
+- 修复基础种植机输出堵塞时的收成与耗水结算。保护等待交付的 ME 样板产物，避免被自动抽取。修正加速卡快捷放入行为。
+- 一键搭建跳过携带库存的仓。背包空间不足时阻止扳手拆除携带数据的仓。
 
-联机时客户端和服务器需要同时升级。必需前置为 Applied Energistics 2 和 Mystical Agriculture。
+客户端与服务器请同步更新。
 
 ## English
 
-Applied Agristics 1.4.1 is a Minecraft 1.21.1 NeoForge patch focused on modded crops and save compatibility.
+- Array frames, controllers, ports, storage blocks and upgrades now share connected borders without extra dependencies. The controller flower spins whenever the array is formed and online, even while idle. ME seed storage lights are decorative.
+- Updated the basic planter, cultivation chamber and nutrient reagent. The ME bio cultivator now has a sealed glass front and a matching selection outline. Biological seeds and essences keep their original artwork.
+- Inspect the last harvest and pending outputs in the controller. Enable advanced tooltips with F3 + H and hover over JEI planting entries to see the rule source, primary product and base ME cycle.
+- Improved pack recipe overrides, modded crop and tree detection, overflow routing across seed banks and array rechecks when shared walls become available.
+- Fixed water accounting and pending harvest delivery when basic planter outputs fill up. Protected pending ME pattern results from automated extraction and corrected quick insertion of acceleration cards.
+- Auto-build skips storage blocks carrying inventory. Wrench removal of loaded storage requires room in the player's inventory.
 
-- Fix a world-join crash caused by modded saplings without native tree definitions. Invalid soil or loot table definitions are skipped so another usable recipe can take over.
-- Pause an individual crop if its harvest fails, release its reserved seeds, and preserve paid progress. Other crops in the same array can continue.
-- Share server-side crop recognition across seed storage, planters, and JEI. Use a stable primary item for ordinary crop stock targets and the same trunk source for generic tree previews and production.
-- Fix Botany Pots recipe fallback. When both an Immersive Engineering cloche and a MekMM recipe match, prefer a usable cloche recipe.
-- Reuse the crop catalog when players join and refresh it on datapack reload. Catalog data is synchronized in pages.
-- Preserve existing ME Seed Storage counts and species when upgrading. The default limit of 256 per type applies to new deposits.
-
-Update both the client and server. This build requires Applied Energistics 2 and Mystical Agriculture.
+Update both client and server.

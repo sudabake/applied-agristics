@@ -2,7 +2,7 @@
 
 Minecraft **1.21.1 / NeoForge / Java 21**，AE2 × Mystical Agriculture 农业附属。
 
-当前版本为 **1.4.1**。
+当前版本为 **1.4.2**。
 
 下载见 [GitHub Releases](https://github.com/sudabake/applied-agristics/releases)、[CurseForge](https://www.curseforge.com/minecraft/mc-mods/applied-agristics) 和 [Modrinth](https://modrinth.com/mod/applied-agristics)。
 
@@ -25,13 +25,21 @@ Minecraft 1.20.1 / Forge / Java 17 的构建说明见 [Forge 分支](https://git
 
 阵列使用独立完整面，五面共用机壳、功能正面单独绘制，三种模块六面复用各自贴图。培养舱透明，控制器保留屏幕状态动画。
 
+## 1.4.2 更新
+
+- 农业阵列内置连接纹理，更新 ME 生物培养器模型与选中轮廓。
+- 控制器显示最近一批收成去向。JEI 高级提示显示作物来源、主产物和基础周期。
+- 修复输出堵塞时的结算、样板交付和仓储拆装问题。
+
+客户端与服务器需同步更新。详见 [1.4.2 更新日志](docs/RELEASE_NOTES.md)。
+
 ## 1.4.1 更新
 
 - 修复部分模组树苗在进世界时触发的崩溃。无法使用的配方会跳过，收获异常只暂停对应作物。
 - 统一种子仓、种植机和 JEI 的作物识别。普通作物的库存目标使用稳定的主产物。
 - 玩家进服复用作物目录，目录分批同步。旧种子仓的数量和物种身份保留。
 
-客户端与服务器需同步更新。详见 [1.4.1 更新日志](docs/RELEASE_NOTES.md)。
+
 
 ## 1.4.0 更新
 

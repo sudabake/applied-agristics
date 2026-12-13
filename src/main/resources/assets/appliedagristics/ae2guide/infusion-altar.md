@@ -25,3 +25,5 @@ Replace the middle altar of a Mystical Agriculture setup with the ME Infusion Al
 - ME crafting orders return the result to the network.
 - With manual inputs, use the side toolbar to send finished items to neighbouring inventories. All faces can receive valid input.
 - The altar accepts up to four <ItemLink id="ae2:speed_card" /> upgrades.
+
+Shift-click acceleration cards in the menu to install them. Pipes can extract manual results. Ordered products wait for the network to accept them. Taking one by hand leaves the order waiting for delivery.

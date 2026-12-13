@@ -77,6 +77,17 @@ public final class ReferenceAdoptionTests {
     public static void menuIdentityRejectsReopenedAndOtherMenus(GameTestHelper h) {
         var player=h.makeMockPlayer(GameType.SURVIVAL);var machine=new MEInfusionAltar(h.absolutePos(new BlockPos(1,1,1)),Agristics.ME_INFUSION.get().defaultBlockState());machine.setLevel(h.getLevel());
         var menu=new MachineMenu(7,player.getInventory(),machine,123L);
+        var card=appeng.core.definitions.AEItems.SPEED_CARD;
+        player.getInventory().setItem(9,card.stack());
+        menu.quickMoveStack(player,6);
+        h.assertTrue(machine.items.getStackInSlot(0).isEmpty() && machine.accelerationCards()==1
+                && player.getInventory().getItem(9).isEmpty(),"Quick move installs a single upgrade");
+        player.getInventory().setItem(9,card.stack().copyWithCount(5));
+        menu.quickMoveStack(player,6);
+        h.assertTrue(machine.accelerationCards()==4 && menu.quickMoveStack(player,6).isEmpty()
+                && player.getInventory().getItem(9).getCount()==2 && machine.items.getStackInSlot(0).isEmpty(),
+                "Only free upgrade slots accept cards and full slots leave the remainder in inventory");
+        h.assertTrue(menu.slots.get(0).mayPlace(card.stack()),"Manual custom center ingredients are still accepted");
         h.assertTrue(menu.matches(machine.getBlockPos(),7,123L) && !menu.matches(machine.getBlockPos(),7,124L) && !menu.matches(machine.getBlockPos(),8,123L) && !menu.matches(machine.getBlockPos().above(),7,123L),"Session, container and position must all match, even after container ID wraps");
         var buffer=new RegistryFriendlyByteBuf(Unpooled.buffer(),h.getLevel().registryAccess());
         try {

@@ -139,10 +139,7 @@ public final class SeedStorage extends GridMachine implements appeng.api.storage
     public void withdraw(AEItemKey key, Player player) {
         int amount = (int) Amounts.extractable(count(key), used(key), key.getMaxStackSize());
         if (amount == 0) return;
-        var stack = key.toStack(amount);
-        player.getInventory().add(stack);
-        // Inventory.add mutates the remainder; only remove what was actually accepted.
-        int accepted = amount - stack.getCount();
+        int accepted = PlayerTransfers.insert(player,key.toStack(amount),false);
         if (accepted > 0) { seeds.put(key, count(key) - accepted); if (count(key) == 0) seeds.remove(key); changed(key,-accepted); }
     }
     @Override public void step() {

@@ -122,15 +122,18 @@ public final class VideoDemoTests {
     }
 
     @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
-    public static void outputOnlyArrayEmitsNewSeeds(GameTestHelper h) { harvestToPort(h,false); }
+    public static void outputOnlyArrayEmitsNewSeeds(GameTestHelper h) { harvestToPort(h,false,false); }
 
     @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
-    public static void meSeedBankWithoutVaultCollectsNewSeeds(GameTestHelper h) { harvestToPort(h,true); }
+    public static void meSeedBankWithoutVaultCollectsNewSeeds(GameTestHelper h) { harvestToPort(h,true,false); }
 
-    private static void harvestToPort(GameTestHelper h,boolean meSeeds) {
+    @GameTest(template="empty",templateNamespace=Agristics.ID,timeoutTicks=240)
+    public static void secondBankTakesOverflowSeeds(GameTestHelper h) { harvestToPort(h,true,true); }
+
+    private static void harvestToPort(GameTestHelper h,boolean meSeeds,boolean second) {
         var f=PlanterFixture.install(h.getLevel(),h.absolutePos(new BlockPos(2,1,1)),meSeeds);
         if(meSeeds) {
-            h.getLevel().setBlockAndUpdate(f.vault().getBlockPos(),Agristics.PLANTER_FRAME.get().defaultBlockState());
+            h.getLevel().setBlockAndUpdate(f.vault().getBlockPos(),second ? Agristics.SEEDS.get().defaultBlockState() : Agristics.PLANTER_FRAME.get().defaultBlockState());
             f.controller().structure.refresh();f.access().ensureNode();
         }
         var seed=AEItemKey.of(new ItemStack(Items.APPLE));
@@ -145,9 +148,19 @@ public final class VideoDemoTests {
             recipes.add(new RecipeHolder<>(ResourceLocation.fromNamespaceAndPath(Agristics.ID,"test/demo_output"),recipe));
             try {
                 manager.replaceRecipes(recipes);CropSources.invalidate();
-                bank.add(seed,1);
+                bank.add(seed,second?256:1);
                 var controller=f.controller();var id=Cultivations.id(seed.toStack(1),h.getLevel());
                 controller.configure(id,true,-1);controller.tasks.get(id).progress=200;controller.step();
+                var info=controller.snapshot(0,"").getList("rows",10).getCompound(0);
+                h.assertTrue(info.getLong("routeSeeds")==(meSeeds?3:0) && info.getLong("routePort")==(meSeeds?2:5),
+                        "Only the actual inserted amounts count towards the last harvest");
+                if(second) {
+                    var other=controller.structure.seeds().stream().filter(b->b!=f.seeds()).findFirst().orElseThrow();
+                    h.assertTrue(bank.count(seed)==256 && other.count(seed)==3 && f.output().count(seed)==0 && f.output().count(product)==2,
+                            "A full first ME bank can route three new seeds into an empty second bank");
+                    h.succeed();
+                    return;
+                }
                 h.assertTrue(bank.count(seed)==(meSeeds?4:1) && f.output().count(seed)==(meSeeds?0:3) && f.output().count(product)==2,
                     "ME banks collect seeds directly; ordinary inputs never refill; harvests reach the output");
                 // Force the next batch to block after its primary output fits.
@@ -155,9 +168,17 @@ public final class VideoDemoTests {
                 f.output().items.setStackInSlot(0,new ItemStack(Items.DIAMOND,62));
                 controller.tasks.get(id).progress=200;controller.step();
                 h.assertTrue(bank.count(seed)==(meSeeds?7:1) && f.output().count(product)==64,"Seed routing remains independent of output blockage");
+                if (!meSeeds) {
+                    var blocked=controller.snapshot(0,"").getList("rows",10).getCompound(0);
+                    h.assertTrue(blocked.getLong("routePort")==2 && blocked.getLong("pendingCount")==3 && blocked.contains("blockedItem"),
+                            "The status tooltip identifies an unaccepted output");
+                }
                 f.output().items.setStackInSlot(1,ItemStack.EMPTY);
                 controller.configure(id,false,-1);controller.step();
                 h.assertTrue(f.output().count(seed)==(meSeeds?0:3) && bank.count(seed)==(meSeeds?7:1),"Unblocking drains only pending seeds, including after disabling");
+                var done=controller.snapshot(0,"").getList("rows",10).getCompound(0);
+                h.assertTrue(done.getLong("routePort")==(meSeeds?2:5) && !done.contains("blockedItem"),
+                        "Blocked retries are recorded once and clear the pending indicator");
                 h.succeed();
             } finally {manager.replaceRecipes(originals);CropSources.invalidate();}
         });

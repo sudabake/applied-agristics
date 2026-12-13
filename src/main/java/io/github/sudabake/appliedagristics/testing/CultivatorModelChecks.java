@@ -33,7 +33,7 @@ public final class CultivatorModelChecks {
         int opaque=model.getQuads(state,null,random,ModelData.EMPTY,RenderType.solid()).size();
         int transparent=model.getQuads(state,null,random,ModelData.EMPTY,RenderType.translucent()).size();
         if(!types.contains(RenderType.solid()) || !types.contains(RenderType.translucent())
-                || opaque<=180 || transparent!=30)
+                || opaque!=48 || transparent!=5 || model.getQuads(state,null,random,ModelData.EMPTY,RenderType.cutout()).size()!=3)
             throw new IllegalStateException("Unexpected material passes: opaque="+opaque+" transparent="+transparent);
         var item=mc.getItemRenderer().getModel(new ItemStack(Agristics.ME_BIO.get()),mc.level,mc.player,0);
         if(item.getRenderPasses(new ItemStack(Agristics.ME_BIO.get()),false).size()!=3)

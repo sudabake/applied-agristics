@@ -51,7 +51,7 @@ public final class MachineShapes {
         SHAPES.put(name,shapes);
     }
     public static VoxelShape get(String name,Direction facing,boolean formed) {
-        if (formed && !name.equals("early_planter") && !name.equals("me_infusion_altar")) return Shapes.block();
+        if (formed && !name.equals("me_bio_cultivator") && !name.equals("early_planter") && !name.equals("me_infusion_altar")) return Shapes.block();
         var shapes=SHAPES.get(name); if (shapes==null) return Shapes.block();
         return shapes[switch(facing) { case SOUTH -> 0; case WEST -> 1; case NORTH -> 2; default -> 3; }];
     }

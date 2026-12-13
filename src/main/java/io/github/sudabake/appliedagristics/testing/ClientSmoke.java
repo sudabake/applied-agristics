@@ -103,7 +103,7 @@ public final class ClientSmoke {
                 }
                 corePassed &= models;
                 var controller=(NetworkPlanter)mc.level.getBlockEntity(planterFixture.controller().getBlockPos());
-                boolean activity=controller.workingVisual() && mc.getBlockEntityRenderDispatcher().getRenderer(controller) instanceof io.github.sudabake.appliedagristics.client.MachineActivityRenderer;
+                boolean activity=controller.poweredVisual() && mc.getBlockEntityRenderDispatcher().getRenderer(controller) instanceof io.github.sudabake.appliedagristics.client.MachineActivityRenderer;
                 var bioModel=mc.getBlockRenderer().getBlockModel(Agristics.ME_BIO.get().defaultBlockState());
                 var layers=bioModel.getRenderTypes(Agristics.ME_BIO.get().defaultBlockState(),net.minecraft.util.RandomSource.create(1),net.neoforged.neoforge.client.model.data.ModelData.EMPTY);
                 boolean layered=layers.contains(net.minecraft.client.renderer.RenderType.solid()) && layers.contains(net.minecraft.client.renderer.RenderType.translucent());
@@ -117,8 +117,8 @@ public final class ClientSmoke {
             }
             if (sceneTicks==25) mc.getSingleplayerServer().execute(()->{ planterFixture.controller().configureAll(false); planterFixture.controller().step(); planterFixture.controller().updateWorkVisual(); });
             if (sceneTicks==40) {
-                boolean stopped=!((NetworkPlanter)mc.level.getBlockEntity(planterFixture.controller().getBlockPos())).workingVisual();
-                corePassed &= stopped; org.slf4j.LoggerFactory.getLogger("AppliedAgristicsTests").info("CLIENT_ACTIVITY_STOP_RESULT {}",stopped);
+                boolean idleSpinning=((NetworkPlanter)mc.level.getBlockEntity(planterFixture.controller().getBlockPos())).poweredVisual();
+                corePassed &= idleSpinning;
             }
             if (sceneTicks==40 || sceneTicks==60 || sceneTicks==80 || sceneTicks==100) {
                 var early=(EarlyPlanter)mc.level.getBlockEntity(origin); var seed=early.items.getStackInSlot(0);
@@ -165,7 +165,33 @@ public final class ClientSmoke {
                 corePassed &= passed; org.slf4j.LoggerFactory.getLogger("AppliedAgristicsTests").info("CLIENT_NATIVE_INFUSION_RESULT stage={} passed={}",sceneTicks,passed);
                 Screenshot.grab(mc.gameDirectory,"agr-native-infusion-"+sceneTicks+".png",mc.getMainRenderTarget(),message->{});
             }
-            if(sceneTicks==310) {scenePending=false;nextPhasePending=true;}
+            // Keep the comparison scene clear of the other machines and test real light packets.
+            var display=new BlockPos(2,138,0);
+            if(sceneTicks==310) {
+                mc.options.hideGui=true;
+                mc.getSingleplayerServer().execute(()->{
+                    var level=mc.getSingleplayerServer().overworld();
+                    var fixture=PlanterFixture.install(level,display,true);
+                    fixture.modules(4,4,true);
+                    fixture.seeds().items.setStackInSlot(0,new ItemStack(Crops.all().getFirst().getSeedsItem(),16));
+                    fixture.seeds().step();
+                    fixture.controller().configure(Crops.all().getFirst().getId(),true,-1);
+                    var player=mc.getSingleplayerServer().getPlayerList().getPlayer(mc.player.getUUID());
+                    player.teleportTo(level,-.55,139.5,-3.75,java.util.Set.of(),-33,22);
+                });
+            }
+            if(sceneTicks==360 || sceneTicks==385) {
+                var bank=(SeedStorage)mc.level.getBlockEntity(display.west());
+                corePassed &= bank!=null && mc.getBlockEntityRenderDispatcher().getRenderer(bank)==null;
+                Screenshot.grab(mc.gameDirectory,sceneTicks==360 ? "array-online.png" : "array-collecting.png",mc.getMainRenderTarget(),message -> {});
+                if(sceneTicks==360) mc.getSingleplayerServer().execute(()->{
+                    var level=mc.getSingleplayerServer().overworld();
+                    ((SeedStorage)level.getBlockEntity(display.west())).toggleAutoCollect();
+                    var player=mc.getSingleplayerServer().getPlayerList().getPlayer(mc.player.getUUID());
+                    player.teleportTo(level,2.5,137.5,-3.85,java.util.Set.of(),0,2);
+                });
+            }
+            if(sceneTicks==390) {mc.options.hideGui=false;scenePending=false;nextPhasePending=true;}
             return;
         }
         if (guideChecks!=null) {

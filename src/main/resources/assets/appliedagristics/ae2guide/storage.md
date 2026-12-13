@@ -38,3 +38,5 @@ Insert seeds by hand or with automation. Taking seeds currently in use by hand p
 The server setting `storage.meSeedsPerType` controls the per-type limit. Reducing it preserves existing stock.
 
 [See where harvests go](crop-output.md).
+
+The left light indicates an online ME network. The right light indicates that automatic collection is enabled. Hover over the lights at the top right of the storage screen for details.

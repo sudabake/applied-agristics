@@ -5,6 +5,7 @@ import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
 import io.github.sudabake.appliedagristics.*;
 import io.github.sudabake.appliedagristics.logic.*;
+import io.github.sudabake.appliedagristics.multiblock.PlanterStructure.Delivery;
 import net.minecraft.core.*;
 import net.minecraft.nbt.*;
 import net.minecraft.resources.ResourceLocation;
@@ -19,7 +20,6 @@ public final class NetworkPlanter extends GridMachine {
     @Override public void updateWorkVisual() {
         boolean next=level!=null && !level.isClientSide && structure.formed() && getMainNode().isActive();
         boolean changed=poweredVisual!=next; poweredVisual=next;
-        super.updateWorkVisual();
         if(changed && level!=null && !level.isClientSide) level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),2);
     }
     @Override public CompoundTag getUpdateTag(net.minecraft.core.HolderLookup.Provider registries) {
@@ -44,6 +44,7 @@ public final class NetworkPlanter extends GridMachine {
         public boolean enabled; public long target = -1; public double progress; public String status = "disabled";
         public long occupied; public double power;
         long heartbeat;
+        Delivery delivery;
         long failedGeneration = -1;
         final Map<SeedLocation, Long> allocations = new LinkedHashMap<>();
         final Map<AEItemKey, Long> pending = new LinkedHashMap<>();
@@ -181,7 +182,7 @@ public final class NetworkPlanter extends GridMachine {
         for (int i = 0; i < enabled.size(); i++) {
             var entry = enabled.get(Math.floorMod(i + fairnessCursor, enabled.size())); var task = entry.getValue(); task.power = 0;
             if (!task.pending.isEmpty()) {
-                if (!flush(task, destination, source)) { task.status = blockedOutput(); continue; }
+                if (!flush(task)) { task.status = blockedOutput(); continue; }
             }
             if (!task.enabled) { task.status = "disabled"; continue; }
             var inputs=locations.getOrDefault(entry.getKey(),List.of());
@@ -215,6 +216,7 @@ public final class NetworkPlanter extends GridMachine {
                 task.fractions.clear();
                 task.fractions.putAll(fractions);
                 task.pending.putAll(batch);
+                task.delivery=new Delivery();
                 {
                     var key = AEItemKey.of(seed); long extra = task.pending.getOrDefault(key, 0L);
                     boolean convert=conversion() && Cultivations.essenceCrop(seed);
@@ -224,11 +226,22 @@ public final class NetworkPlanter extends GridMachine {
                     long toStore = convert || output.equals(key) ? Math.min(needed, extra) : extra;
                     // Only this array's ME seed banks collect new seeds. Ordinary
                     // input slots never refill, independently of the output storage.
-                    for (var location : locations.getOrDefault(crop.getId(), List.of())) {
-                        if (!(location.drive instanceof SeedStorage)) continue;
-                        long accepted = location.drive.add(key, toStore); extra -= accepted; toStore -= accepted; if (toStore == 0) break;
+                    if (toStore>0) {
+                        // Existing matching stacks first. Empty banks are valid destinations too.
+                        for (int pass=0;pass<2 && toStore>0;pass++) {
+                            for (var drive:structure.seeds()) {
+                                if ((drive.count(key)==0)!=(pass==1)) continue;
+                                long accepted=drive.add(key,toStore);
+                                if (accepted==0) continue;
+                                if (pass==1) inputs.add(new SeedLocation(drive,key));
+                                task.delivery.addSeeds(accepted);
+                                extra-=accepted;
+                                toStore-=accepted;
+                                if (toStore==0) break;
+                            }
+                        }
+                        reserve(task,inputs);
                     }
-                    reserve(task, locations.getOrDefault(crop.getId(), List.of()));
                     // Edible seeds can also be the product. Their remaining net harvest
                     // already has the output key and must not be merged into itself then removed.
                     if (convert && task.occupied == parallel() && !output.equals(key)) {
@@ -237,7 +250,7 @@ public final class NetworkPlanter extends GridMachine {
                     }
                     if (extra == 0) task.pending.remove(key); else task.pending.put(key, extra);
                 }
-                if (!flush(task, destination, source)) task.status = blockedOutput();
+                if (!flush(task)) task.status = blockedOutput();
             }
             running++;
         }
@@ -264,8 +277,9 @@ public final class NetworkPlanter extends GridMachine {
             return new CycleSettings(duration, batch);
         });
     }
-    private boolean flush(Task task, appeng.api.storage.MEStorage storage, IActionSource source) {
-        for (var e : task.pending.entrySet()) e.setValue(e.getValue() - storage.insert(e.getKey(), e.getValue(), Actionable.MODULATE, source));
+    private boolean flush(Task task) {
+        for (var e : task.pending.entrySet())
+            e.setValue(e.getValue() - structure.route(e.getKey(),e.getValue(),Actionable.MODULATE,task.delivery));
         task.pending.values().removeIf(n -> n <= 0); setChanged(); return task.pending.isEmpty();
     }
     private String blockedOutput() {
@@ -282,6 +296,7 @@ public final class NetworkPlanter extends GridMachine {
         tasks.forEach((id, t) -> {
             var e = new CompoundTag(); e.putString("id", id.toString()); e.putBoolean("enabled", t.enabled); e.putLong("target", t.target); e.putDouble("work", t.progress);
             e.put("batch",StoredItemCounts.save(t.pending,t.unresolvedBatch,registries));
+            if (!t.pending.isEmpty()) writeDelivery(t,e);
             var fractions = new ListTag();
             t.fractions.forEach((key, amount) -> { var f = new CompoundTag(); f.put("key", key.toTag(registries)); f.putDouble("fraction", amount); fractions.add(f); });
             fractions.addAll(t.unresolvedFractions.copy());
@@ -305,6 +320,13 @@ public final class NetworkPlanter extends GridMachine {
             double work=e.getDouble("work");
             t.progress=Double.isFinite(work) ? Math.max(0,work) : 0;
             t.unresolvedBatch=StoredItemCounts.load(e.getList("batch",Tag.TAG_COMPOUND),t.pending,registries);
+            if (!t.pending.isEmpty() && e.contains("routeSeeds")) {
+                t.delivery=new Delivery();
+                t.delivery.seeds=Math.max(0,e.getLong("routeSeeds"));
+                t.delivery.vault=Math.max(0,e.getLong("routeVault"));
+                t.delivery.network=Math.max(0,e.getLong("routeNetwork"));
+                t.delivery.port=Math.max(0,e.getLong("routePort"));
+            }
             for (var item : e.getList("fractions",Tag.TAG_COMPOUND)) {
                 var f=(CompoundTag)item;
                 var key=AEItemKey.fromTag(registries,f.getCompound("key"));
@@ -314,6 +336,14 @@ public final class NetworkPlanter extends GridMachine {
             }
             tasks.put(id,t);
         }
+    }
+    private static void writeDelivery(Task task,CompoundTag tag) {
+        var d=task.delivery;
+        if (d==null) return;
+        tag.putLong("routeSeeds",d.seeds);
+        tag.putLong("routeVault",d.vault);
+        tag.putLong("routeNetwork",d.network);
+        tag.putLong("routePort",d.port);
     }
     private int unresolvedCount() {
         return unresolvedTasks.size()+tasks.values().stream().mapToInt(t -> t.unresolvedBatch.size()+t.unresolvedFractions.size()).sum();
@@ -337,6 +367,13 @@ public final class NetworkPlanter extends GridMachine {
             var settings = t.failedGeneration == CropSources.generation() ? null : cycleSettings(crop.seedStack(), "preview cycle");
             String rowStatus=!t.enabled?"disabled":!structure.formed()?"unformed":grid==null || !getMainNode().isActive()?"offline":settings==null?"crop_error":Set.of("offline","unformed","disabled","crop_error").contains(t.status)?"waiting":t.status;
             row.putLong("target", t.target); row.putBoolean("enabled", t.enabled); row.putString("status", rowStatus);
+            writeDelivery(t,row);
+            if (!t.pending.isEmpty()) {
+                var first=t.pending.entrySet().iterator().next();
+                row.put("blockedItem",first.getKey().toStack(1).save(level.registryAccess()));
+                row.putLong("pendingCount",first.getValue());
+                row.putInt("pendingTypes",t.pending.size());
+            } else if (rowStatus.equals("output_full")) row.put("blockedItem",row.getCompound("output").copy());
             long usable = 0;
             for (var drive : seedStores()) for (var key : drive.keys()) if (Cultivations.id(key.toStack(1),level).equals(crop.getId())) {
                 long freeForThis = drive.count(key) - drive.used(key) + t.allocations.getOrDefault(new SeedLocation(drive, key), 0L);

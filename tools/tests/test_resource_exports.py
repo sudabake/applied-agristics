@@ -31,11 +31,11 @@ class ResourceExportTests(unittest.TestCase):
         from essence_layers import read_rgba
         textures = TOOLS.parent / 'src/main/resources/assets/appliedagristics/textures/block'
         width, height, atlas = read_rgba(textures / 'network_planter_screen.png')
-        self.assertEqual((width, height), (10, 260))
+        self.assertEqual((width, height), (10, 340))
         _, _, front = read_rgba(textures / 'network_planter_front.png')
         for y in range(10):
             self.assertEqual(atlas[10+y], front[y+3][3*4:13*4])
-        frames = {b''.join(atlas[frame*10:(frame+1)*10]) for frame in range(2, 26)}
+        frames = {b''.join(atlas[frame*10:(frame+1)*10]) for frame in range(2, 34)}
         self.assertGreater(len(frames), 4)
         for name in ('network_planter_idle', 'network_planter_off', 'network_planter_working', 'me_infusion_pedestal_top'):
             self.assertFalse((textures / (name + '.png')).exists())
